@@ -19,6 +19,8 @@ New versions come through the Updates button: it downloads one and restarts on i
 - Writing helps: auto-closing pairs and tags, surround the selection, smart indentation, Emmet, comment continuation, cut or copy a whole line
 - Vim and Emacs keys: registers, macros, marks, `:s`, `:g`
 - Large files: plain text up to 64 MB
+- Pictures (PNG, JPEG, GIF, WebP, BMP, ICO) open in a tab with zoom; videos and sounds play in a tab (Windows), or in the player of the system
+- Change case: toggle upper and lower, or invert each letter, from the right-click menu
 
 **Languages**
 - Language servers (LSP): diagnostics, completion, go to definition, rename, inlay hints, folding, quick fixes
@@ -37,7 +39,7 @@ New versions come through the Updates button: it downloads one and restarts on i
 - Live web preview inside the window
 - Database windows: SQLite files (read-only, with `SELECT`) and PostgreSQL
 - Docker: containers, images, compose
-- Assistant: a local model through Ollama, or Anthropic with your own key; it can propose an edit you review first
+- Assistant: a chat at the right of the window (Ctrl+Shift+I) that sees the file in front and its selection, with a local model through Ollama, Anthropic with your own key, or the Claude Code and Codex already installed on the computer. Those agents can change the files of the open project themselves: each changed file is then listed to see its diff, keep it or undo it. Code in the answers is compact, with a Copy button
 - Plugins: WebAssembly modules run in a sandbox
 
 **Guards and insight, built in**

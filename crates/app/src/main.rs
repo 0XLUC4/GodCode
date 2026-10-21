@@ -1,6 +1,7 @@
 //! GodCode: desktop entry point.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod agents;
 mod app;
 mod assistant;
 mod branding;

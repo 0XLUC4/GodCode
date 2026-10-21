@@ -293,6 +293,21 @@ pub fn toggle_case(text: &mut String, selection: Range<usize>) -> Range<usize> {
     selection.start..end
 }
 
+/// Swap the case of each letter of the selection: `Hello` becomes `hELLO`.
+pub fn invert_case(text: &mut String, selection: Range<usize>) -> Range<usize> {
+    let bytes = bytes_of(text, &selection);
+    let swap = |ch: char| -> String {
+        match ch.is_lowercase() {
+            true => ch.to_uppercase().collect(),
+            false => ch.to_lowercase().collect(),
+        }
+    };
+    let changed: String = text[bytes.clone()].chars().map(swap).collect();
+    let end = selection.start + changed.chars().count();
+    text.replace_range(bytes, &changed);
+    selection.start..end
+}
+
 /// The next larger thing around the selection: the word, what the nearest brackets hold,
 /// those with their brackets, the lines, then the whole text.
 pub fn expand_selection(text: &str, language: &Language, selection: &Range<usize>) -> Range<usize> {
@@ -341,6 +356,10 @@ mod tests {
         assert_eq!(text, "say HELLO");
         toggle_case(&mut text, 4..9);
         assert_eq!(text, "say hello");
+
+        let mut text = "say Hello Été".to_owned();
+        assert_eq!(invert_case(&mut text, 4..13), 4..13);
+        assert_eq!(text, "say hELLO éTÉ");
     }
 
     #[test]

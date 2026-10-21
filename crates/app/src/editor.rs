@@ -340,6 +340,7 @@ pub enum Op {
     MoveDown,
     Join,
     ToggleCase,
+    InvertCase,
 }
 
 fn sorted(range: CCursorRange) -> Range<usize> {
@@ -411,6 +412,7 @@ fn apply(
         Op::DeleteLine => edit::delete_lines(part, selection),
         Op::Join => edit::join_lines(part, selection),
         Op::ToggleCase => edit::toggle_case(part, selection),
+        Op::InvertCase => edit::invert_case(part, selection),
         Op::MoveUp | Op::MoveDown => edit::move_lines(part, selection, matches!(op, Op::MoveUp))?,
     };
     let changed = *part != text[lines.clone()];
@@ -3182,6 +3184,7 @@ mod tests {
             Op::DeleteLine => edit::delete_lines(text, selection),
             Op::Join => edit::join_lines(text, selection),
             Op::ToggleCase => edit::toggle_case(text, selection),
+            Op::InvertCase => edit::invert_case(text, selection),
             Op::MoveUp | Op::MoveDown => {
                 edit::move_lines(text, selection, matches!(op, Op::MoveUp))?
             }
@@ -3376,6 +3379,7 @@ mod tests {
             Op::MoveDown,
             Op::Join,
             Op::ToggleCase,
+            Op::InvertCase,
         ];
         let mut dice = Dice(0x2545_F491_4F6C_DD1D);
         for round in 0..20_000 {
