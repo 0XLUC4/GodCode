@@ -1441,6 +1441,8 @@ enum Pick {
 enum PromptKind {
     /// Create in this folder.
     NewFile(PathBuf),
+    /// Save the tab with this id, which has no file yet, in this folder.
+    SaveAs(u64, PathBuf),
     NewFolder(PathBuf),
     Rename(PathBuf),
     Delete(PathBuf),
@@ -2420,21 +2422,6 @@ impl GodApp {
     }
 
     fn new_file(&mut self) {
-        if let Some(root) = self.folder() {
-            // Beside the file in front when it is in the project.
-            let beside = self
-                .tabs
-                .get(self.active)
-                .and_then(|tab| tab.path.as_deref()?.parent())
-                .filter(|dir| dir.starts_with(&root))
-                .map(Path::to_path_buf);
-            self.prompt = Some(Prompt {
-                kind: PromptKind::NewFile(beside.unwrap_or(root)),
-                name: String::new(),
-                focus: true,
-            });
-            return;
-        }
         let decoded = Decoded {
             text: String::new(),
             ending: LineEnding::Lf,
@@ -2449,8 +2436,17 @@ impl GodApp {
         let Some(tab) = self.tabs.get(index) else {
             return false;
         };
-        let path = match (&tab.path, save_as) {
-            (Some(path), false) => path.clone(),
+        let path = match (&tab.path, save_as, self.folder()) {
+            (Some(path), false, _) => path.clone(),
+            // A new tab is named in the folder, with its kind of file offered.
+            (None, _, Some(root)) => {
+                self.prompt = Some(Prompt {
+                    kind: PromptKind::SaveAs(tab.id, root),
+                    name: String::new(),
+                    focus: true,
+                });
+                return false;
+            }
             _ => {
                 let start = tab
                     .path
@@ -2463,6 +2459,14 @@ impl GodApp {
                     None => return false,
                 }
             }
+        };
+        self.write_tab(ctx, index, path)
+    }
+
+    /// Write tab `index` to `path`, which becomes its file.
+    fn write_tab(&mut self, ctx: &Context, index: usize, path: PathBuf) -> bool {
+        let Some(tab) = self.tabs.get(index) else {
+            return false;
         };
         let bytes = godcode_core::encode(&tab.text, tab.ending, tab.bom);
         if let Err(err) = platform::write_atomic(&path, &bytes) {
@@ -10572,6 +10576,7 @@ impl GodApp {
         };
         let (title, action) = match &prompt.kind {
             PromptKind::NewFile(_) => ("New file", "Create"),
+            PromptKind::SaveAs(..) => ("Save as", "Save"),
             PromptKind::NewFolder(_) => ("New folder", "Create"),
             PromptKind::Rename(_) => ("Rename", "Rename"),
             PromptKind::Word(_) => ("Rename all occurrences", "Rename"),
@@ -10590,6 +10595,29 @@ impl GodApp {
             if matches!(prompt.kind, PromptKind::Delete(_)) {
                 ui.label(format!("Move {} to the recycle bin?", prompt.name));
             } else {
+                let file = matches!(prompt.kind, PromptKind::NewFile(_) | PromptKind::SaveAs(..));
+                let kinds = if file { self.file_kinds() } else { Vec::new() };
+                let offered = kind_matches(&prompt.name, &kinds);
+                let picked = Id::new("kind-picked");
+                let mut chosen = ctx.data(|data| data.get_temp::<usize>(picked)).unwrap_or(0);
+                chosen = chosen.min(offered.len().saturating_sub(1));
+                // Arrows move in the list; Tab, or Enter once in it or on a `.`, takes the kind.
+                let (up, down, take) = match offered.is_empty() {
+                    true => (false, false, false),
+                    false => ctx.input_mut(|input| {
+                        let up = input.consume_key(Modifiers::NONE, Key::ArrowUp);
+                        let down = input.consume_key(Modifiers::NONE, Key::ArrowDown);
+                        let completing = prompt.name.contains('.') || chosen > 0 || up || down;
+                        let enter = completing && input.consume_key(Modifiers::NONE, Key::Enter);
+                        (
+                            up,
+                            down,
+                            input.consume_key(Modifiers::NONE, Key::Tab) || enter,
+                        )
+                    }),
+                };
+                chosen = (chosen + usize::from(down)).min(offered.len().saturating_sub(1));
+                chosen = chosen.saturating_sub(usize::from(up));
                 let field = ui.add(
                     TextEdit::singleline(&mut prompt.name)
                         .margin(crate::widgets::FIELD_MARGIN)
@@ -10600,7 +10628,22 @@ impl GodApp {
                     field.request_focus();
                 }
                 confirmed = field.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
-                if let PromptKind::NewFile(dir) = &prompt.kind {
+                let clicked = kind_list(ui, &field, &prompt.name, &offered, chosen);
+                if let Some(extension) = clicked.or(take.then(|| offered[chosen].0)) {
+                    prompt.name = godcode_core::project::with_extension(&prompt.name, extension);
+                    prompt.focus = true;
+                    chosen = 0;
+                    // The caret goes after the extension, not where it was.
+                    if let Some(mut state) = TextEdit::load_state(ctx, field.id) {
+                        let end = egui::text::CCursor::new(prompt.name.chars().count());
+                        state
+                            .cursor
+                            .set_char_range(Some(egui::text::CCursorRange::one(end)));
+                        state.store(ctx, field.id);
+                    }
+                }
+                ctx.data_mut(|data| data.insert_temp(picked, chosen));
+                if let PromptKind::NewFile(dir) | PromptKind::SaveAs(_, dir) = &prompt.kind {
                     let root = self.folder();
                     let shown = root
                         .as_deref()
@@ -10613,11 +10656,6 @@ impl GodApp {
                             .size(12.0)
                             .color(Palette::of(ui).text_dim),
                     );
-                    ui.add_space(6.0);
-                    if let Some(name) = kind_chips(ui, &prompt.name, &self.file_kinds()) {
-                        prompt.name = name;
-                        prompt.focus = true;
-                    }
                 }
             }
             ui.add_space(14.0);
@@ -10639,6 +10677,13 @@ impl GodApp {
             self.save_layout(prompt.name.trim());
         } else if confirmed && matches!(prompt.kind, PromptKind::Postgres) {
             self.connect_postgres(ctx, prompt.name.trim());
+        } else if confirmed && let PromptKind::SaveAs(id, dir) = &prompt.kind {
+            let saved = self.save_named(ctx, *id, dir, prompt.name.trim());
+            if let Err(err) = saved {
+                self.toasts.error(err);
+                prompt.focus = true;
+                self.prompt = Some(prompt);
+            }
         } else if confirmed {
             match self.file_operation(ctx, &prompt) {
                 Ok(created) => {
@@ -10654,6 +10699,28 @@ impl GodApp {
         }
     }
 
+    /// Save the tab `id`, which has no file yet, as `name` in `dir`.
+    fn save_named(&mut self, ctx: &Context, id: u64, dir: &Path, name: &str) -> Result<(), String> {
+        if !valid_name(name) {
+            return Err("Enter a file name".to_owned());
+        }
+        let path = dir.join(name);
+        if path.exists() {
+            return Err(format!("{name} already exists"));
+        }
+        if let Some(folder) = path.parent() {
+            std::fs::create_dir_all(folder)
+                .map_err(|err| format!("Cannot create {name}: {err}"))?;
+        }
+        let index = self.tabs.iter().position(|tab| tab.id == id);
+        // The tab may have been closed meanwhile: there is nothing to save then.
+        if let Some(index) = index {
+            self.write_tab(ctx, index, path);
+            self.files_changed(ctx);
+        }
+        Ok(())
+    }
+
     /// Do what `prompt` asked on disk. Returns the file to open, if one was created.
     fn file_operation(
         &mut self,
@@ -10661,15 +10728,12 @@ impl GodApp {
         prompt: &Prompt,
     ) -> Result<Option<PathBuf>, String> {
         let name = prompt.name.trim();
-        // A name, possibly with sub-folders, that stays inside its folder.
         let parts = Path::new(name).components();
-        let valid = !name.is_empty()
-            && parts
-                .clone()
-                .all(|part| matches!(part, Component::Normal(_)));
+        let valid = valid_name(name);
         match &prompt.kind {
             // Nothing on disk: the caller renames in the text, or tells the debugger.
-            PromptKind::Word(_)
+            PromptKind::SaveAs(..)
+            | PromptKind::Word(_)
             | PromptKind::Condition(_)
             | PromptKind::Value(..)
             | PromptKind::Layout
@@ -11674,34 +11738,101 @@ fn in_room<R>(ui: &mut Ui, height: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
     inner
 }
 
-/// The kinds of file to pick for a new file called `name`: the first ones in a row, the
-/// others when asked. Returns the name with the extension of the one clicked.
-fn kind_chips(ui: &mut Ui, name: &str, kinds: &[(&'static str, &'static str)]) -> Option<String> {
-    const SHOWN: usize = 10;
-    let current = name
-        .rsplit_once('.')
-        .map(|(_, extension)| extension.to_ascii_lowercase());
-    let mut picked = None;
-    let mut chips = |ui: &mut Ui, kinds: &[(&'static str, &'static str)]| {
-        ui.horizontal_wrapped(|ui| {
-            for (extension, label) in kinds {
-                let on = current.as_deref() == Some(*extension);
-                let chip = ui
-                    .selectable_label(on, format!(".{extension}"))
-                    .on_hover_text(*label);
-                if chip.clicked() {
-                    picked = Some(godcode_core::project::with_extension(name, extension));
-                }
-            }
-        });
-    };
-    chips(ui, &kinds[..SHOWN.min(kinds.len())]);
-    if kinds.len() > SHOWN {
-        egui::CollapsingHeader::new("More kinds")
-            .id_salt("more-kinds")
-            .show(ui, |ui| chips(ui, &kinds[SHOWN..]));
+/// A name, possibly with sub-folders, that stays inside its folder.
+fn valid_name(name: &str) -> bool {
+    let mut parts = Path::new(name).components();
+    !name.is_empty() && parts.all(|part| matches!(part, Component::Normal(_)))
+}
+
+/// The kinds of file `name` may end with: those whose extension starts as it ends, none
+/// once it ends with one.
+fn kind_matches<'a>(
+    name: &str,
+    kinds: &'a [(&'static str, &'static str)],
+) -> Vec<&'a (&'static str, &'static str)> {
+    const SHOWN: usize = 8;
+    let name = name.trim();
+    if name.is_empty() {
+        return Vec::new();
     }
-    picked
+    let typed = match name.rsplit_once('.') {
+        Some((stem, extension)) if !stem.is_empty() => extension.to_ascii_lowercase(),
+        _ => String::new(),
+    };
+    let offered: Vec<_> = kinds
+        .iter()
+        .filter(|(extension, _)| extension.starts_with(&typed))
+        .take(SHOWN)
+        .collect();
+    match offered.as_slice() {
+        [(only, _)] if *only == typed => Vec::new(),
+        _ => offered,
+    }
+}
+
+/// The list of `offered` kinds under the end of the name in `field`, `chosen` lit; the
+/// extension of the one clicked.
+fn kind_list(
+    ui: &Ui,
+    field: &egui::Response,
+    name: &str,
+    offered: &[&(&'static str, &'static str)],
+    chosen: usize,
+) -> Option<&'static str> {
+    if offered.is_empty() {
+        return None;
+    }
+    let palette = Palette::of(ui);
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let typed =
+        ui.fonts_mut(|fonts| fonts.layout_no_wrap(name.to_owned(), font.clone(), palette.text));
+    let margin = f32::from(crate::widgets::FIELD_MARGIN.left);
+    let x = (field.rect.left() + margin + typed.size().x).min(field.rect.right() - 220.0);
+    let mut clicked = None;
+    egui::Area::new(Id::new("kind-list"))
+        .order(egui::Order::Tooltip)
+        .fixed_pos(pos2(x, field.rect.bottom() + 2.0))
+        .show(ui.ctx(), |ui| {
+            Frame::popup(ui.style())
+                .inner_margin(Margin::same(4))
+                .show(ui, |ui| {
+                    for (row, (extension, label)) in offered.iter().enumerate() {
+                        let (rect, response) =
+                            ui.allocate_exact_size(vec2(220.0, 26.0), Sense::click());
+                        if row == chosen || response.hovered() {
+                            ui.painter().rect_filled(
+                                rect,
+                                CornerRadius::same(4),
+                                palette.accent.gamma_multiply(0.25),
+                            );
+                        }
+                        let icon = tools::file_icon(&format!("file.{extension}"));
+                        let center = pos2(rect.left() + 14.0, rect.center().y);
+                        widgets::paint_file_icon(ui.painter(), center, &icon);
+                        let text_at = pos2(rect.left() + 30.0, rect.center().y);
+                        ui.painter().text(
+                            text_at,
+                            Align2::LEFT_CENTER,
+                            format!(".{extension}"),
+                            font.clone(),
+                            palette.text,
+                        );
+                        let dim = FontId::proportional(11.5);
+                        let label_at = pos2(rect.right() - 8.0, rect.center().y);
+                        ui.painter().text(
+                            label_at,
+                            Align2::RIGHT_CENTER,
+                            *label,
+                            dim,
+                            palette.text_dim,
+                        );
+                        if response.clicked() {
+                            clicked = Some(*extension);
+                        }
+                    }
+                });
+        });
+    clicked
 }
 
 fn list_dialog(
@@ -11939,6 +12070,20 @@ fn text_on_disk(path: &Path) -> Option<Decoded> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn kinds_are_offered_until_the_name_ends_with_one() {
+        let kinds = [("ts", "TypeScript"), ("tsx", "React"), ("rs", "Rust")];
+        let offered = |name| kind_matches(name, &kinds).len();
+        assert_eq!(offered(""), 0);
+        assert_eq!(offered("main"), 3);
+        assert_eq!(offered("main.t"), 2);
+        assert_eq!(offered("main.ts"), 2);
+        assert_eq!(offered("main.tsx"), 0);
+        assert_eq!(offered("main.rs"), 0);
+        assert_eq!(offered("main.py"), 0);
+        assert!(valid_name("src/a.rs") && !valid_name("../a.rs") && !valid_name(""));
+    }
 
     #[test]
     fn breakpoints_stay_on_their_code_when_lines_come_and_go() {
