@@ -97,9 +97,22 @@ impl Web {
             let _ = self.view.set_bounds(bounds);
         }
         if pixels.is_some() != self.placed.is_some() {
+            // Hidden with the keyboard, the view would leave it to no window: keys typed
+            // then only beep. It goes back to the window first.
+            if pixels.is_none() {
+                self.release_keyboard();
+            }
             let _ = self.view.set_visible(pixels.is_some());
         }
         self.placed = pixels;
+    }
+}
+
+#[cfg(windows)]
+impl Drop for Web {
+    /// Closed with the keyboard, the view would leave it to no window.
+    fn drop(&mut self) {
+        self.release_keyboard();
     }
 }
 

@@ -10602,6 +10602,11 @@ impl eframe::App for GodApp {
         crate::window::track(ui.ctx());
         let ctx = ui.ctx().clone();
         let mut clicked = std::mem::take(&mut self.pending);
+        // A click here while the keyboard is with no window (a web view closed with it)
+        // takes it back: else what is typed only beeps.
+        if ctx.input(|input| input.pointer.any_pressed() && !input.focused) {
+            ctx.send_viewport_cmd(ViewportCommand::Focus);
+        }
         self.track_activity(&ctx);
         self.poll();
         self.shortcuts(&ctx, &mut clicked);
