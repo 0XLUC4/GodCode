@@ -33,6 +33,7 @@ use crate::widgets::{self, icon, with_icon};
 use crate::{APP_NAME, branding, editor, platform, preview, tools};
 
 mod insight;
+mod media;
 mod power;
 mod wizard;
 
@@ -135,6 +136,8 @@ enum Cmd {
     ToggleWrap,
     JoinLines,
     ToggleCase,
+    InvertCase,
+    AskAssistant,
     ExpandSelection,
     ShrinkSelection,
     Declaration,
@@ -448,6 +451,13 @@ const COMMANDS: &[Spec] = &[
         icon::TEXT_AA,
         "Toggle Case",
         "Ctrl+Shift+U",
+    ),
+    spec(Cmd::InvertCase, icon::TEXT_AA, "Invert Case", ""),
+    spec(
+        Cmd::AskAssistant,
+        icon::SPARKLE,
+        "Ask the Assistant About This",
+        "",
     ),
     spec(
         Cmd::ExpandSelection,
@@ -828,6 +838,7 @@ const MENUS: &[(&str, &[Option<Cmd>])] = &[
             Some(Cmd::MoveLineDown),
             Some(Cmd::JoinLines),
             Some(Cmd::ToggleCase),
+            Some(Cmd::InvertCase),
             None,
             Some(Cmd::Snippets),
             Some(Cmd::EditThemes),
@@ -1011,6 +1022,7 @@ const SUBMENUS: &[(&str, &str, &[Cmd])] = &[
             Cmd::MoveLineDown,
             Cmd::JoinLines,
             Cmd::ToggleCase,
+            Cmd::InvertCase,
         ],
     ),
     (
@@ -1135,6 +1147,10 @@ const EDITOR_MENU: &[Option<Cmd>] = &[
     Some(Cmd::ToggleComment),
     Some(Cmd::Find),
     None,
+    Some(Cmd::ToggleCase),
+    Some(Cmd::InvertCase),
+    None,
+    Some(Cmd::AskAssistant),
     Some(Cmd::Run),
 ];
 
@@ -1174,6 +1190,8 @@ fn squiggle(text: &str, problem: &Problem) -> editor::Squiggle {
 /// One open file.
 struct Tab {
     id: u64,
+    /// A picture, a video or a sound shown in place of a text.
+    media: Option<media::Media>,
     name: String,
     path: Option<PathBuf>,
     text: String,
@@ -1246,6 +1264,7 @@ impl Tab {
     fn new(id: u64, name: String, path: Option<PathBuf>, decoded: Decoded) -> Self {
         Self {
             id,
+            media: None,
             name,
             language: path.as_deref().map_or_else(Language::plain, Language::of),
             path,
@@ -1360,7 +1379,6 @@ enum Bottom {
     Debug,
     Tests,
     Terminal,
-    Assistant,
 }
 
 /// Find and replace in the active file.
@@ -1896,6 +1914,11 @@ pub struct GodApp {
     /// The page shown inside the window, once one was; whether its panel shows; and the
     /// address it is to show next, taken up when the window can be reached.
     web: Option<crate::webview::Web>,
+    /// The web view playing the video or sound in front, with its address; where its tab
+    /// wants it this frame; an address it could not play.
+    player: Option<(String, crate::webview::Web)>,
+    player_place: Option<(PathBuf, Rect)>,
+    player_failed: Option<String>,
     web_open: bool,
     web_wanted: Option<String>,
     /// The address of that page, as it shows and as it is typed.
@@ -2101,10 +2124,13 @@ impl GodApp {
             auto_suggest: get("auto_suggest").is_some_and(|value| value == "1"),
             suggest_seen: None,
             suggest_done: None,
-            chat: Chat::new(
-                get("assistant_provider").as_deref(),
-                get("assistant_model").unwrap_or_default(),
-            ),
+            chat: Chat {
+                open: get("assistant_open").is_some_and(|value| value == "1"),
+                ..Chat::new(
+                    get("assistant_provider").as_deref(),
+                    get("assistant_model").unwrap_or_default(),
+                )
+            },
             database: None,
             last_task: None,
             log: None,
@@ -2134,6 +2160,9 @@ impl GodApp {
             debug_output: String::new(),
             live: None,
             web: None,
+            player: None,
+            player_place: None,
+            player_failed: None,
             web_open: false,
             web_wanted: None,
             web_address: String::new(),
@@ -2289,6 +2318,9 @@ impl GodApp {
             self.tabs[index].view.focus = true;
             return true;
         }
+        if let Some(opened) = self.open_media(ctx, path) {
+            return opened;
+        }
         let name = file_name(path);
         if std::fs::metadata(path).is_ok_and(|meta| meta.len() > MAX_FILE_BYTES) {
             self.toasts
@@ -2338,6 +2370,9 @@ impl GodApp {
             self.remember(path);
         }
         self.push_tab(name, Some(path.to_path_buf()), decoded);
+        if self.is_markdown() {
+            self.preview = true;
+        }
         // A big file is plain text: colouring it again and telling a language server about
         // it at every key would make typing wait.
         if self.tabs[self.active].text.len() > editor::LARGE_BYTES {
@@ -3650,9 +3685,11 @@ impl GodApp {
         let mut reloaded = Vec::new();
         let mut kept = Vec::new();
         for (index, tab) in self.tabs.iter_mut().enumerate() {
+            // A video is not read whole at each return to the window.
             let read = tab
                 .path
                 .as_deref()
+                .filter(|_| tab.media.is_none())
                 .and_then(|path| std::fs::read(path).ok());
             let Some(decoded) = read.and_then(|bytes| godcode_core::decode(&bytes)) else {
                 continue;
@@ -5394,7 +5431,8 @@ impl GodApp {
     /// in it, and for an `edit` that it is to answer with the whole file.
     fn chat_system(&self, edit: bool) -> String {
         use crate::assistant;
-        let Some(tab) = self.tabs.get(self.active) else {
+        let tab = self.tabs.get(self.active);
+        let Some(tab) = tab.filter(|_| edit || !self.chat.without_file) else {
             return assistant::system(None, "", "", None);
         };
         let (start, end) = (tab.selection.start, tab.selection.end);
@@ -5594,9 +5632,30 @@ impl GodApp {
         let mut allowed = None;
         let zoom = self.zoom;
         let mut provider = self.chat.provider;
+        let mut close = false;
         ui.horizontal(|ui| {
-            ui.add_space(10.0);
-            let providers = egui::ComboBox::from_id_salt("assistant-provider");
+            ui.add_space(12.0);
+            ui.label(RichText::new(with_icon(icon::SPARKLE, "Assistant")).strong());
+            if asking || self.chat.listing.is_some() {
+                ui.spinner();
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.add_space(6.0);
+                close = widgets::icon_button(ui, icon::X, "Close (Ctrl+Shift+I)").clicked();
+                if widgets::icon_button(ui, icon::PLUS, "New chat").clicked() {
+                    self.chat.messages.clear();
+                    self.chat.turns.clear();
+                    self.chat.wanted.clear();
+                    self.chat.running.clear();
+                    self.chat.results.clear();
+                    self.chat.laid.clear();
+                    self.chat.error = None;
+                }
+            });
+        });
+        ui.horizontal(|ui| {
+            ui.add_space(12.0);
+            let providers = egui::ComboBox::from_id_salt("assistant-provider").width(110.0);
             providers.selected_text(provider.name()).show_ui(ui, |ui| {
                 for offered in [Provider::Ollama, Provider::Anthropic] {
                     let label = match offered.available() {
@@ -5610,31 +5669,26 @@ impl GodApp {
                 true => "No model",
                 false => self.chat.model.as_str(),
             };
-            let models = egui::ComboBox::from_id_salt("assistant-model");
+            let width = (ui.available_width() - 16.0).max(80.0);
+            let models = egui::ComboBox::from_id_salt("assistant-model").width(width);
             models.selected_text(chosen.to_owned()).show_ui(ui, |ui| {
                 for model in &self.chat.models {
                     ui.selectable_value(&mut self.chat.model, model.clone(), model);
                 }
             });
-            if !self.mcp_tools.is_empty() {
-                let names: Vec<&str> = self.mcp_tools.iter().map(|tool| &*tool.0).collect();
-                let count = format!("{} tools", names.len());
-                ui.label(RichText::new(count).color(palette.text_dim))
-                    .on_hover_text(names.join("\n"));
-            }
-            if ui.button("New chat").clicked() {
-                self.chat.messages.clear();
-                self.chat.turns.clear();
-                self.chat.wanted.clear();
-                self.chat.running.clear();
-                self.chat.results.clear();
-                self.chat.laid.clear();
-                self.chat.error = None;
-            }
-            if asking || self.chat.listing.is_some() {
-                ui.spinner();
-            }
         });
+        if !self.mcp_tools.is_empty() {
+            let names: Vec<&str> = self.mcp_tools.iter().map(|tool| &*tool.0).collect();
+            let count = format!("{} tools on offer", names.len());
+            ui.horizontal(|ui| {
+                ui.add_space(12.0);
+                ui.label(RichText::new(count).size(11.0).color(palette.text_dim))
+                    .on_hover_text(names.join("\n"));
+            });
+        }
+        if close {
+            self.chat.open = false;
+        }
         if provider != self.chat.provider {
             // Its models are others: they are asked for again.
             self.chat.provider = provider;
@@ -5642,40 +5696,62 @@ impl GodApp {
             self.chat.model.clear();
             self.chat.error = None;
         }
-        ui.add_space(4.0);
+        ui.add_space(6.0);
+        let mut suggested = None;
         let said = ScrollArea::vertical().id_salt("assistant-said");
-        let height = (ui.available_height() - 40.0).max(40.0);
+        let height = (ui.available_height() - 130.0).max(60.0);
         let said = said.max_height(height).auto_shrink(false);
         said.stick_to_bottom(true).show(ui, |ui| {
             Frame::new()
                 .inner_margin(Margin::symmetric(12, 0))
                 .show(ui, |ui| {
                     if self.chat.messages.is_empty() {
-                        let hint = "Ask about the file in front. Its text, and what is selected in \
-                                    it, are sent to the model with each question.";
+                        let hint = "Ask about the file in front: its text, and what is selected \
+                                    in it, go with each question.";
                         ui.label(RichText::new(hint).color(palette.text_dim));
+                        ui.add_space(8.0);
+                        let ideas = [
+                            "Explain this code",
+                            "Find bugs in it",
+                            "Write tests for it",
+                            "How can it be simpler?",
+                        ];
+                        for idea in ideas {
+                            let button = Button::new(with_icon(icon::SPARKLE, idea))
+                                .min_size(vec2(ui.available_width(), 28.0));
+                            if ui.add_enabled(!asking, button).clicked() {
+                                suggested = Some(idea);
+                            }
+                        }
                     }
                     for (message, laid) in self.chat.messages.iter().zip(&self.chat.laid) {
-                        let (who, ink) = match message.from_user {
-                            true => ("You", palette.accent),
-                            false => (self.chat.provider.name(), palette.text_dim),
-                        };
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new(who).size(11.0).strong().color(ink));
-                            let copy = Button::new(RichText::new("Copy").size(11.0));
-                            let copy = copy.frame_when_inactive(false);
-                            if !message.from_user && ui.add(copy).clicked() {
-                                ui.ctx().copy_text(message.text.clone());
-                            }
-                        });
                         if message.from_user {
-                            let text = RichText::new(&message.text).size(13.0);
-                            ui.add(egui::Label::new(text).selectable(true).wrap());
+                            // Questions at the right, in a bubble; answers across the panel.
+                            ui.with_layout(Layout::top_down(Align::Max), |ui| {
+                                Frame::new()
+                                    .fill(palette.selected)
+                                    .corner_radius(CornerRadius::same(10))
+                                    .inner_margin(Margin::symmetric(10, 6))
+                                    .show(ui, |ui| {
+                                        ui.set_max_width(ui.available_width() * 0.85);
+                                        let text = RichText::new(&message.text).size(13.0);
+                                        ui.add(egui::Label::new(text).selectable(true).wrap());
+                                    });
+                            });
                         } else {
+                            ui.horizontal(|ui| {
+                                let who = with_icon(icon::SPARKLE, self.chat.provider.name());
+                                let who = RichText::new(who).size(11.0).strong();
+                                ui.label(who.color(palette.accent_text));
+                                let copy = Button::new(RichText::new("Copy").size(11.0));
+                                if ui.add(copy.frame_when_inactive(false)).clicked() {
+                                    ui.ctx().copy_text(message.text.clone());
+                                }
+                            });
                             // Laid out as the page of a Markdown file is: its code in blocks.
                             ui.scope(|ui| preview::show(ui, laid, zoom));
                         }
-                        ui.add_space(8.0);
+                        ui.add_space(10.0);
                     }
                     if let Some(error) = &self.chat.error {
                         ui.colored_label(palette.error, error);
@@ -5771,23 +5847,76 @@ impl GodApp {
         }
         let mut send = false;
         let mut edit = false;
-        ui.horizontal(|ui| {
-            ui.add_space(10.0);
-            let field = TextEdit::singleline(&mut self.chat.typed)
-                .margin(crate::widgets::FIELD_MARGIN)
-                .hint_text("Ask about this file…")
-                .desired_width(ui.available_width() - 170.0);
-            let field = ui.add(field);
-            let entered = field.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
-            if entered {
-                field.request_focus();
-            }
-            let button = ui.add_enabled(!asking, Button::new("Send"));
-            send = (button.clicked() || entered) && !asking;
-            let tip = "Ask for a change to the file in front: it is shown for you to accept";
-            let change = ui.add_enabled(!asking, Button::new("Edit file"));
-            edit = change.on_hover_text(tip).clicked();
-        });
+        ui.add_space(4.0);
+        Frame::new()
+            .inner_margin(Margin::symmetric(12, 0))
+            .show(ui, |ui| {
+                // The file sent with the question: a click leaves it out, or takes it back.
+                match self.tabs.get(self.active) {
+                    Some(tab) if tab.media.is_some() => {
+                        let note = format!("{} is not text: nothing of it is sent", tab.name);
+                        ui.label(RichText::new(note).size(12.0).color(palette.text_dim));
+                    }
+                    Some(tab) => {
+                        let (start, end) = (tab.selection.start, tab.selection.end);
+                        let label = if start == end {
+                            tab.name.clone()
+                        } else {
+                            let first = godcode_core::line_col(&tab.text, start.min(end)).0;
+                            let last = godcode_core::line_col(&tab.text, start.max(end)).0;
+                            format!("{}  ·  lines {first}-{last}", tab.name)
+                        };
+                        let on = !self.chat.without_file;
+                        let tip = match on {
+                            true => "Sent with each question. Click to leave it out.",
+                            false => "Left out. Click to send it with the questions.",
+                        };
+                        let chip = ui.selectable_label(on, with_icon(icon::FILE_CODE, &label));
+                        if chip.on_hover_text(tip).clicked() {
+                            self.chat.without_file = on;
+                        }
+                    }
+                    None => {
+                        let none = RichText::new("No file open").size(12.0);
+                        ui.label(none.color(palette.text_dim));
+                    }
+                }
+                ui.add_space(4.0);
+                let id = Id::new("assistant-field");
+                // Enter sends, Shift+Enter starts a new line.
+                let focused = ui.memory(|memory| memory.has_focus(id));
+                let shift = ui.input(|input| input.modifiers.shift);
+                let entered = focused
+                    && !shift
+                    && ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Enter));
+                let field = TextEdit::multiline(&mut self.chat.typed)
+                    .id(id)
+                    .margin(crate::widgets::FIELD_MARGIN)
+                    .hint_text("Ask about this file…")
+                    .desired_rows(2)
+                    .desired_width(ui.available_width());
+                let field = ui.add(field);
+                if std::mem::take(&mut self.chat.focus) {
+                    field.request_focus();
+                }
+                ui.horizontal(|ui| {
+                    let dim = RichText::new("Enter sends · Shift+Enter new line").size(11.0);
+                    ui.label(dim.color(palette.text_dim));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let label = RichText::new(with_icon(icon::PAPER_PLANE_RIGHT, "Send"));
+                        let button = Button::new(label.color(palette.bg)).fill(palette.accent);
+                        send = (ui.add_enabled(!asking, button).clicked() || entered) && !asking;
+                        let tip = "Ask for a change to the file in front: it is shown for you \
+                                   to accept";
+                        let change = ui.add_enabled(!asking, Button::new("Edit file"));
+                        edit = change.on_hover_text(tip).clicked();
+                    });
+                });
+            });
+        if let Some(idea) = suggested.filter(|_| !asking) {
+            self.chat.typed = idea.to_owned();
+            send = true;
+        }
         if send || edit {
             self.ask_assistant(&ctx, edit);
         }
@@ -7379,6 +7508,7 @@ impl GodApp {
             }
             Cmd::JoinLines => self.edit(ctx, editor::Op::Join),
             Cmd::ToggleCase => self.edit(ctx, editor::Op::ToggleCase),
+            Cmd::InvertCase => self.edit(ctx, editor::Op::InvertCase),
             Cmd::ExpandSelection => self.grow_selection(ctx, true),
             Cmd::ShrinkSelection => self.grow_selection(ctx, false),
             Cmd::Declaration => self.go_to_declaration(ctx, None),
@@ -7791,8 +7921,13 @@ impl GodApp {
                 });
             }
             Cmd::Assistant => {
-                let shown = self.bottom == Some(Bottom::Assistant);
-                self.bottom = (!shown).then_some(Bottom::Assistant);
+                self.chat.open = !self.chat.open;
+                self.chat.focus = self.chat.open;
+            }
+            Cmd::AskAssistant => {
+                self.chat.open = true;
+                self.chat.focus = true;
+                self.chat.without_file = false;
             }
             Cmd::History => {
                 let path = self.tabs.get(self.active).and_then(|tab| tab.path.clone());
@@ -8089,6 +8224,7 @@ impl GodApp {
             (ctrl, Key::F4, Cmd::CloseTab),
             (shift, Key::J, Cmd::JoinLines),
             (shift, Key::U, Cmd::ToggleCase),
+            (shift, Key::I, Cmd::Assistant),
             (shift, Key::C, Cmd::CopyPath),
             (shift, Key::V, Cmd::Preview),
             (shift, Key::N, Cmd::GoToFile),
@@ -8657,18 +8793,16 @@ impl GodApp {
                         "HTTP response",
                         Cmd::Response,
                     ),
-                    (
-                        Bottom::Assistant,
-                        icon::SPARKLE,
-                        "Assistant",
-                        Cmd::Assistant,
-                    ),
                 ];
                 for (panel, glyph, tip, cmd) in panels {
                     let shown = self.bottom == Some(panel);
                     if widgets::toggle_button(ui, glyph, tip, shown).clicked() {
                         self.pending.push(cmd);
                     }
+                }
+                let tip = "Assistant (Ctrl+Shift+I)";
+                if widgets::toggle_button(ui, icon::SPARKLE, tip, self.chat.open).clicked() {
+                    self.pending.push(Cmd::Assistant);
                 }
                 ui.separator();
                 let windows = [
@@ -8918,7 +9052,6 @@ impl GodApp {
                 (Bottom::Debug, "DEBUG".to_owned()),
                 (Bottom::Tests, format!("TESTS  {}", self.tests.1.len())),
                 (Bottom::Terminal, "TERMINAL".to_owned()),
-                (Bottom::Assistant, "ASSISTANT".to_owned()),
             ];
             for (view, title) in views {
                 let active = view == shown;
@@ -8939,7 +9072,6 @@ impl GodApp {
                         Bottom::Debug => Cmd::DebugPanel,
                         Bottom::Tests => Cmd::TestsPanel,
                         Bottom::Terminal => Cmd::ToggleTerminal,
-                        Bottom::Assistant => Cmd::Assistant,
                     });
                 }
             }
@@ -8951,7 +9083,6 @@ impl GodApp {
                         &[(icon::BUG, "Check for problems (Ctrl+Shift+B)", Cmd::Check)],
                     ),
                     Bottom::Todo => (Cmd::Todo, &[]),
-                    Bottom::Assistant => (Cmd::Assistant, &[]),
                     Bottom::Tests => (
                         Cmd::TestsPanel,
                         &[(
@@ -9018,7 +9149,6 @@ impl GodApp {
             Bottom::Todo => self.todo_list(ui),
             Bottom::Debug => self.debug_panel(ui),
             Bottom::Tests => self.tests_list(ui),
-            Bottom::Assistant => self.assistant_panel(ui),
             Bottom::Response if self.socket.is_some() => {
                 let (mut send, mut close) = (false, false);
                 ui.horizontal(|ui| {
@@ -9336,6 +9466,10 @@ impl GodApp {
     /// caret (completions, signature, documentation, the page of a Markdown file) is for
     /// the editor that has the keyboard.
     fn editor_pane(&mut self, ui: &mut Ui, clicked: &mut Vec<Cmd>, index: usize, second: bool) {
+        if self.tabs[index].media.is_some() {
+            self.media_view(ui, index, second);
+            return;
+        }
         // The same file in both editors: only one of them has the keyboard.
         let twin = self.right == Some(self.left);
         let front = index == self.active && (!twin || second == self.right_front);
@@ -10444,6 +10578,14 @@ impl eframe::App for GodApp {
                         }
                     });
             }
+            if self.chat.open && !zen {
+                Panel::right("assistant")
+                    .resizable(true)
+                    .default_size(400.0)
+                    .size_range(300.0..=900.0)
+                    .frame(plain(palette.surface, Margin::symmetric(0, 8)))
+                    .show(ui, |ui| self.assistant_panel(ui));
+            }
             if self.bottom.is_some() && !zen {
                 Panel::bottom("bottom-panel")
                     .resizable(true)
@@ -10516,6 +10658,7 @@ impl eframe::App for GodApp {
         }
         self.follow_preview();
         self.place_web(&ctx, frame, web_rect);
+        self.place_player(&ctx, frame);
         for cmd in clicked {
             self.run(&ctx, cmd);
         }
@@ -10572,6 +10715,7 @@ impl eframe::App for GodApp {
         let allowed: Vec<&str> = self.plugins_allowed.iter().map(String::as_str).collect();
         storage.set_string("plugins_allowed", allowed.join("\n"));
         storage.set_string("auto_suggest", flag(self.auto_suggest));
+        storage.set_string("assistant_open", flag(self.chat.open));
         storage.set_string("assistant_provider", self.chat.provider.name().to_owned());
         storage.set_string("assistant_model", self.chat.model.clone());
         storage.set_string("env_file", self.env_file.clone().unwrap_or_default());
@@ -10770,6 +10914,11 @@ struct Chat {
     editing: Option<u64>,
     /// A change the model proposes, not made yet: the tab, its name, its new text.
     proposal: Option<(u64, String, String)>,
+    /// It shows at the right of the window; its field is to take the keyboard.
+    open: bool,
+    focus: bool,
+    /// The file in front is left out of the questions.
+    without_file: bool,
 }
 
 impl Chat {
@@ -10801,6 +10950,9 @@ impl Chat {
             rounds: 0,
             editing: None,
             proposal: None,
+            open: false,
+            focus: false,
+            without_file: false,
         }
     }
 }
@@ -10854,14 +11006,13 @@ struct Merging {
 
 /// What can show beside the editor and under it, in the order layouts are written with.
 const SIDES: [Side; 4] = [Side::Explorer, Side::Search, Side::Git, Side::Structure];
-const BOTTOMS: [Bottom; 7] = [
+const BOTTOMS: [Bottom; 6] = [
     Bottom::Problems,
     Bottom::Todo,
     Bottom::Response,
     Bottom::Debug,
     Bottom::Tests,
     Bottom::Terminal,
-    Bottom::Assistant,
 ];
 
 /// How the window is laid out, kept under a name: what shows beside the editor and under

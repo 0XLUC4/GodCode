@@ -17,7 +17,8 @@ serde_json = "1"
 ureq = "3"
 eframe = { version = "0.35", default-features = false, features = ["default_fonts", "glow", "persistence", "wayland", "x11"] }
 egui = "0.35"
-image = { version = "0.25", default-features = false, features = ["png"] }
+# Pictures open in a tab; PNG also reads the icons.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "ico"] }
 rfd = "0.17"
 egui-phosphor = { version = "0.13", features = ["fill"] }
 # Deleted files go to the recycle bin instead of being lost.
