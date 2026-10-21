@@ -3,7 +3,7 @@
 <h1 align="center">GodCode</h1>
 <p align="center">A code editor written in pure Rust. Local first: no account, no cloud, no telemetry.</p>
 
-<p align="center"><img src="docs/screenshot.png" alt="GodCode with a Rust file open" width="900"></p>
+<p align="center"><img src="docs/demo.gif" alt="GodCode: git blame and graph, coding time, project X-ray, and Claude Code editing a file with its changes shown in the editor" width="900"></p>
 
 ## Download
 
