@@ -323,66 +323,6 @@ pub fn open_in_browser(url: &str) -> Result<(), String> {
         .map_err(|err| format!("Cannot open the browser: {err}"))
 }
 
-/// A project to start from: its name, then its files as (path, content).
-pub type Template = (&'static str, &'static [(&'static str, &'static str)]);
-
-pub const TEMPLATES: &[Template] = &[
-    (
-        "Web page (HTML, CSS, JavaScript)",
-        &[
-            (
-                "index.html",
-                "<!doctype html>\n<html lang=\"en\">\n<head>\n  <meta charset=\"utf-8\">\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n  <title>My page</title>\n  <link rel=\"stylesheet\" href=\"style.css\">\n</head>\n<body>\n  <h1>Hello</h1>\n  <script src=\"main.js\"></script>\n</body>\n</html>\n",
-            ),
-            (
-                "style.css",
-                "body {\n  font-family: system-ui, sans-serif;\n  margin: 2rem;\n}\n",
-            ),
-            ("main.js", "console.log(\"ready\");\n"),
-        ],
-    ),
-    (
-        "Node.js (TypeScript)",
-        &[
-            (
-                "package.json",
-                "{\n  \"name\": \"app\",\n  \"version\": \"0.1.0\",\n  \"type\": \"module\",\n  \"scripts\": {\n    \"start\": \"tsx src/index.ts\",\n    \"test\": \"vitest run\"\n  },\n  \"devDependencies\": {\n    \"tsx\": \"latest\",\n    \"typescript\": \"latest\",\n    \"vitest\": \"latest\"\n  }\n}\n",
-            ),
-            (
-                "tsconfig.json",
-                "{\n  \"compilerOptions\": {\n    \"strict\": true,\n    \"module\": \"NodeNext\",\n    \"target\": \"ES2022\"\n  },\n  \"include\": [\"src\"]\n}\n",
-            ),
-            (
-                "src/index.ts",
-                "export function greet(who: string): string {\n  return `Hello ${who}`;\n}\n\nconsole.log(greet(\"world\"));\n",
-            ),
-        ],
-    ),
-    (
-        "Python script",
-        &[
-            (
-                "main.py",
-                "def main() -> None:\n    print(\"Hello\")\n\n\nif __name__ == \"__main__\":\n    main()\n",
-            ),
-            (
-                "test_main.py",
-                "from main import main\n\n\ndef test_main() -> None:\n    main()\n",
-            ),
-        ],
-    ),
-    (
-        "Rust program",
-        &[
-            (
-                "Cargo.toml",
-                "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\n",
-            ),
-            ("src/main.rs", "fn main() {\n    println!(\"Hello\");\n}\n"),
-        ],
-    ),
-];
-
 /// The command that runs the tests of the project in `root`, told by the files it holds.
 pub fn test_command(root: &Path) -> Option<&'static str> {
     let told_by = [

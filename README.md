@@ -25,6 +25,9 @@ New versions come through the Updates button: it downloads one and restarts on i
 - Debugger (DAP): breakpoints with conditions, call stack, variables you can change, watches
 
 **Project**
+- New project window: 14 starters (React + Vite, Node, Python, FastAPI, Rust, Go, C, C++, Java, C# and more), with a Git repository and the dependencies installed in one go
+- New file: the kinds of file of the project offered first, and a first page, class or component written for you
+- A missing language server is offered when its first file opens, installed in the terminal with one click
 - Explorer, search in files, structure view, command palette, split editors, tabs you can drag
 - Git: commit panel with a tick per file, pull, push, fetch, branches, stash, log, graph, blame, diff, three-column merge view
 - Run tasks, tests with results, coverage in the margin, terminal

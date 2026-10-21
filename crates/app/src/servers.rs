@@ -309,6 +309,18 @@ impl Servers {
         })
     }
 
+    /// The server of `language` when it could not start for not being installed.
+    pub fn not_installed(&self, language: &str) -> Option<Known> {
+        let known = server_of(language)?;
+        let why = self.missing.get(known.program)?;
+        why.is_empty().then_some(known)
+    }
+
+    /// Try `program` again at the next file of its language: it may be installed now.
+    pub fn retry(&mut self, program: &str) {
+        self.missing.remove(program);
+    }
+
     pub fn saved(&mut self, path: &Path) {
         if let Some(server) = self.of(path) {
             server.saved(path);
