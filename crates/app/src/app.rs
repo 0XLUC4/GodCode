@@ -5392,7 +5392,7 @@ impl GodApp {
         if question.trim().is_empty() {
             return;
         }
-        if self.chat.model.is_empty() {
+        if self.chat.model.is_empty() && self.chat.agent.is_none() {
             self.chat.error = Some("Choose a model first".to_owned());
             self.chat.typed = question;
             return;
@@ -5405,6 +5405,10 @@ impl GodApp {
         });
         self.chat.error = None;
         self.chat.rounds = 0;
+        if let Some(agent) = self.chat.agent {
+            self.ask_agent(ctx, agent, edit);
+            return;
+        }
         if !edit {
             self.converse(ctx);
             return;
@@ -5444,6 +5448,40 @@ impl GodApp {
             false => assistant::system,
         };
         written(Some(&tab.name), tab.language.name, &tab.text, chosen)
+    }
+
+    /// Ask the coding agent of the computer, in the folder of the project, off the
+    /// interface thread: it may work a while.
+    fn ask_agent(&mut self, ctx: &Context, agent: crate::agents::Agent, edit: bool) {
+        use crate::assistant::Turn;
+        let kept = Arc::clone(&self.chat.agent_session);
+        let session = kept.lock().ok().and_then(|session| session.clone());
+        let system = self.chat_system(edit);
+        let prompt = crate::agents::prompt(&system, &self.chat.messages, session.is_some());
+        let beside_file = || {
+            let path = self.tabs.get(self.active)?.path.as_deref()?;
+            path.parent().map(Path::to_path_buf)
+        };
+        let folder = self
+            .folder()
+            .or_else(beside_file)
+            .or_else(|| std::env::current_dir().ok())
+            .unwrap_or_default();
+        let (sender, receiver) = channel();
+        let waking = ctx.clone();
+        std::thread::spawn(move || {
+            let said = crate::agents::ask(agent, &folder, &prompt, session.as_deref());
+            let said = said.map(|(said, session)| {
+                if let (Some(session), Ok(mut slot)) = (session, kept.lock()) {
+                    *slot = Some(session);
+                }
+                Turn::Said(said)
+            });
+            // The window may be gone: nobody listens then.
+            let _ = sender.send(said);
+            waking.request_repaint();
+        });
+        self.chat.asking = Some(receiver);
     }
 
     /// Send the talk as it stands to the model, with the tools there are on offer.
@@ -5632,6 +5670,7 @@ impl GodApp {
         let mut allowed = None;
         let zoom = self.zoom;
         let mut provider = self.chat.provider;
+        let mut agent = self.chat.agent;
         let mut close = false;
         ui.horizontal(|ui| {
             ui.add_space(12.0);
@@ -5650,21 +5689,50 @@ impl GodApp {
                     self.chat.results.clear();
                     self.chat.laid.clear();
                     self.chat.error = None;
+                    *self
+                        .chat
+                        .agent_session
+                        .lock()
+                        .unwrap_or_else(|err| err.into_inner()) = None;
                 }
             });
         });
         ui.horizontal(|ui| {
             ui.add_space(12.0);
-            let providers = egui::ComboBox::from_id_salt("assistant-provider").width(110.0);
-            providers.selected_text(provider.name()).show_ui(ui, |ui| {
+            let shown = agent.map_or(provider.name(), crate::agents::Agent::name);
+            let providers = egui::ComboBox::from_id_salt("assistant-provider").width(120.0);
+            providers.selected_text(shown).show_ui(ui, |ui| {
                 for offered in [Provider::Ollama, Provider::Anthropic] {
                     let label = match offered.available() {
                         true => offered.name().to_owned(),
                         false => format!("{} (set ANTHROPIC_API_KEY)", offered.name()),
                     };
-                    ui.selectable_value(&mut provider, offered, label);
+                    let on = agent.is_none() && provider == offered;
+                    if ui.selectable_label(on, label).clicked() {
+                        (provider, agent) = (offered, None);
+                    }
+                }
+                ui.separator();
+                for offered in crate::agents::Agent::ALL {
+                    let label = match offered.found() {
+                        Some(_) => offered.name().to_owned(),
+                        None => format!("{} (not installed)", offered.name()),
+                    };
+                    let tip = format!(
+                        "The {} of this computer, with its own login",
+                        offered.name()
+                    );
+                    let item = ui.selectable_label(agent == Some(offered), label);
+                    if item.on_hover_text(tip).clicked() {
+                        agent = Some(offered);
+                    }
                 }
             });
+            if agent.is_some() {
+                let note = RichText::new("its own model and login").size(12.0);
+                ui.label(note.color(palette.text_dim));
+                return;
+            }
             let chosen = match self.chat.model.is_empty() {
                 true => "No model",
                 false => self.chat.model.as_str(),
@@ -5689,6 +5757,16 @@ impl GodApp {
         if close {
             self.chat.open = false;
         }
+        if agent != self.chat.agent {
+            // Another agent does not know the talk of the first.
+            self.chat.agent = agent;
+            *self
+                .chat
+                .agent_session
+                .lock()
+                .unwrap_or_else(|err| err.into_inner()) = None;
+            self.chat.error = None;
+        }
         if provider != self.chat.provider {
             // Its models are others: they are asked for again.
             self.chat.provider = provider;
@@ -5698,7 +5776,8 @@ impl GodApp {
         }
         ui.add_space(6.0);
         let mut suggested = None;
-        let said = ScrollArea::vertical().id_salt("assistant-said");
+        // Wide code in an answer scrolls across instead of pushing the chat out.
+        let said = ScrollArea::both().id_salt("assistant-said");
         let height = (ui.available_height() - 130.0).max(60.0);
         let said = said.max_height(height).auto_shrink(false);
         said.stick_to_bottom(true).show(ui, |ui| {
@@ -5740,7 +5819,9 @@ impl GodApp {
                             });
                         } else {
                             ui.horizontal(|ui| {
-                                let who = with_icon(icon::SPARKLE, self.chat.provider.name());
+                                let source = self.chat.agent.map(crate::agents::Agent::name);
+                                let source = source.unwrap_or(self.chat.provider.name());
+                                let who = with_icon(icon::SPARKLE, source);
                                 let who = RichText::new(who).size(11.0).strong();
                                 ui.label(who.color(palette.accent_text));
                                 let copy = Button::new(RichText::new("Copy").size(11.0));
@@ -9732,7 +9813,9 @@ impl GodApp {
         // The view being scrolled leads, the other one follows it.
         let leads = ui.rect_contains_pointer(ui.max_rect())
             && ui.input(|input| input.smooth_scroll_delta.y != 0.0 || input.pointer.any_down());
-        let mut page = ScrollArea::vertical()
+        // A wide table or line scrolls across: grown wider than its panel, the page would
+        // push the panel out under the code.
+        let mut page = ScrollArea::both()
             .id_salt("markdown-preview")
             .auto_shrink(false);
         if !leads {
@@ -10579,10 +10662,11 @@ impl eframe::App for GodApp {
                     });
             }
             if self.chat.open && !zen {
+                let room = (ui.available_width() - 480.0).max(300.0);
                 Panel::right("assistant")
                     .resizable(true)
-                    .default_size(400.0)
-                    .size_range(300.0..=900.0)
+                    .default_size(400.0_f32.min(room))
+                    .size_range(300.0..=room.min(900.0))
                     .frame(plain(palette.surface, Margin::symmetric(0, 8)))
                     .show(ui, |ui| self.assistant_panel(ui));
             }
@@ -10630,10 +10714,12 @@ impl eframe::App for GodApp {
                     .show(ui, |ui| web_rect = self.web_panel(ui));
             }
             if self.preview && self.is_markdown() {
+                // Beside the chat, never wider than leaves room for the code.
+                let room = (ui.available_width() * 0.6).max(240.0);
                 Panel::right("markdown-preview")
                     .resizable(true)
-                    .default_size(560.0)
-                    .size_range(240.0..=1400.0)
+                    .default_size((ui.available_width() / 2.0).clamp(240.0, 560.0))
+                    .size_range(240.0..=room)
                     .frame(plain(palette.bg, Margin::ZERO))
                     .show(ui, |ui| self.preview_panel(ui));
             }
@@ -10716,7 +10802,11 @@ impl eframe::App for GodApp {
         storage.set_string("plugins_allowed", allowed.join("\n"));
         storage.set_string("auto_suggest", flag(self.auto_suggest));
         storage.set_string("assistant_open", flag(self.chat.open));
-        storage.set_string("assistant_provider", self.chat.provider.name().to_owned());
+        let source = self
+            .chat
+            .agent
+            .map_or(self.chat.provider.name(), |agent| agent.name());
+        storage.set_string("assistant_provider", source.to_owned());
         storage.set_string("assistant_model", self.chat.model.clone());
         storage.set_string("env_file", self.env_file.clone().unwrap_or_default());
         storage.set_string("environment", self.environment.clone().unwrap_or_default());
@@ -10919,6 +11009,10 @@ struct Chat {
     focus: bool,
     /// The file in front is left out of the questions.
     without_file: bool,
+    /// A coding agent of the computer asked in place of the provider, and the talk it
+    /// keeps, to resume.
+    agent: Option<crate::agents::Agent>,
+    agent_session: Arc<std::sync::Mutex<Option<String>>>,
 }
 
 impl Chat {
@@ -10953,6 +11047,8 @@ impl Chat {
             open: false,
             focus: false,
             without_file: false,
+            agent: provider.and_then(crate::agents::Agent::named),
+            agent_session: Arc::default(),
         }
     }
 }
