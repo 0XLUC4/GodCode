@@ -44,11 +44,65 @@ fn parent(file: &Path) -> PathBuf {
 /// The shell command that runs `file`, for the languages that have an obvious one.
 pub fn run_command(language: &str, file: &Path) -> Option<String> {
     let with = |program: &str| Some(format!("{program} \"{}\"", file.display()));
+    // `build` makes `output` next to the source; `run` starts it only when the build succeeded.
+    let then = |build: String, run: String| {
+        // The terminal is Windows PowerShell 5.1 there, which has no `&&`.
+        Some(match cfg!(windows) {
+            true => format!("{build}; if ($?) {{ {run} }}"),
+            false => format!("{build} && {run}"),
+        })
+    };
+    let compiled = |compiler: &str| {
+        let program = file.with_extension(std::env::consts::EXE_EXTENSION);
+        let program = program.display();
+        let build = format!("{compiler} \"{}\" -o \"{program}\"", file.display());
+        let call = if cfg!(windows) { "& " } else { "" };
+        then(build, format!("{call}\"{program}\""))
+    };
+    let extension = file.extension().and_then(|it| it.to_str()).unwrap_or_default();
     match language {
-        "Rust" => cargo_root(file).map(|root| {
-            let manifest = root.join("Cargo.toml");
-            format!("cargo run --manifest-path \"{}\"", manifest.display())
-        }),
+        "Rust" => match cargo_root(file) {
+            Some(root) => {
+                let manifest = root.join("Cargo.toml");
+                Some(format!("cargo run --manifest-path \"{}\"", manifest.display()))
+            }
+            None => compiled("rustc"),
+        },
+        // shortcut: one file built alone, no Makefile or CMake; upgrade when projects are asked for.
+        "C" => compiled("gcc"),
+        "C++" => compiled("g++"),
+        "Fortran" => compiled("gfortran"),
+        "Pascal" => compiled("fpc"),
+        "Kotlin" if extension == "kts" => with("kotlin"),
+        "Kotlin" => {
+            let jar = file.with_extension("jar");
+            let jar = jar.display();
+            let build = format!("kotlinc \"{}\" -include-runtime -d \"{jar}\"", file.display());
+            then(build, format!("java -jar \"{jar}\""))
+        }
+        "C#" => with("dotnet run"),
+        "F#" => with("dotnet fsi"),
+        "Swift" => with("swift"),
+        "Dart" => with("dart run"),
+        "Scala" => with("scala run"),
+        "Groovy" => with("groovy"),
+        "Zig" => with("zig run"),
+        "D" => with("rdmd"),
+        "Nim" => with("nim r"),
+        "Haskell" => with("runghc"),
+        "OCaml" => with("ocaml"),
+        "Elixir" => with("elixir"),
+        "Erlang" => with("escript"),
+        "Perl" => with("perl"),
+        "R" => with("Rscript"),
+        "Julia" => with("julia"),
+        "Tcl" => with("tclsh"),
+        "Lisp" => match extension {
+            "lisp" => with("sbcl --script"),
+            "clj" => with("clojure -M"),
+            "scm" | "rkt" => with("racket"),
+            _ => None,
+        },
         "Python" => with("python"),
         "JavaScript" => with("node"),
         "TypeScript" => with("npx tsx"),
@@ -684,6 +738,12 @@ mod tests {
             Some("python \"C:/work/my app/main.py\"")
         );
         assert_eq!(run_command("Markdown", script), None);
+        let built = run_command("C", Path::new("C:/work/hello.c")).unwrap_or_default();
+        assert!(built.starts_with("gcc \"C:/work/hello.c\" -o \"C:/work/hello"), "{built}");
+        assert!(built.ends_with("hello.exe\" }") || built.ends_with("&& \"C:/work/hello\""));
+        for language in ["C++", "C#", "Kotlin", "Swift", "Dart", "Zig", "Haskell", "Perl", "R"] {
+            assert!(run_command(language, script).is_some(), "{language}");
+        }
         assert_eq!(
             checker("JavaScript", script).map(|it| it.program),
             Some("node")
