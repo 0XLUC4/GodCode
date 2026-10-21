@@ -48,6 +48,9 @@ const STICKY_REACH: usize = 3000;
 const ADDED_COLOR: Color32 = Color32::from_rgb(0x58, 0x8C, 0x2C);
 /// Behind the line the debugged program is stopped at.
 const STOPPED_COLOR: Color32 = Color32::from_rgba_premultiplied(0x4A, 0x3C, 0x08, 0x70);
+/// The lines a coding agent wrote, and what it took out.
+const AGENT_ADDED: Color32 = Color32::from_rgba_premultiplied(0x12, 0x3C, 0x1E, 0x60);
+const AGENT_REMOVED: Color32 = Color32::from_rgba_premultiplied(0x4A, 0x14, 0x14, 0x60);
 const MODIFIED_COLOR: Color32 = Color32::from_rgb(0x1B, 0x81, 0xA8);
 
 /// A problem underlined in the text.
@@ -107,6 +110,8 @@ pub struct Config<'a> {
     pub folds: Option<(u64, &'a [field::Fold])>,
     /// The caret covers its char: keys are commands (Vim).
     pub block_caret: bool,
+    /// What a coding agent changed, until it is kept or undone.
+    pub review: Option<&'a crate::agents::Review>,
 }
 
 /// Layout key and caret a bracket pair was looked up for, and the pair found.
@@ -1889,6 +1894,32 @@ pub fn show(
                 let row = Rect::from_x_y_ranges(clip.x_range(), top..=top + row_height);
                 shapes.push(Shape::rect_filled(row, 0.0, STOPPED_COLOR));
             }
+            // shortcut: rows are one line high here, so nothing is coloured while lines wrap.
+            let review = config.review.filter(|_| !config.wrap);
+            // The top of line `line`, or the bottom of the last one when it is past the end.
+            let top_of = |line: usize| {
+                let top = geometry.top(line).or_else(|| {
+                    let last = geometry.index().starts.len().saturating_sub(2);
+                    geometry.top(last.min(line)).map(|top| top + row_height)
+                })?;
+                Some(origin.y + top)
+            };
+            let seen = clip.min.y - row_height..clip.max.y;
+            let added = review
+                .iter()
+                .flat_map(|review| review.added.iter().cloned().flatten());
+            for line in added {
+                if let Some(top) = top_of(line).filter(|top| seen.contains(top)) {
+                    let row = Rect::from_x_y_ranges(clip.x_range(), top..=top + row_height);
+                    shapes.push(Shape::rect_filled(row, 0.0, AGENT_ADDED));
+                }
+            }
+            for (line, _) in review.iter().flat_map(|review| &review.removed) {
+                if let Some(top) = top_of(*line).filter(|top| seen.contains(top)) {
+                    let bar = Rect::from_x_y_ranges(clip.x_range(), top - 1.0..=top + 1.0);
+                    shapes.push(Shape::rect_filled(bar, 0.0, ERROR_COLOR));
+                }
+            }
             // A thin line down every indent level, to follow blocks by eye.
             if let Some(layout) = view.layout.as_ref().filter(|_| !config.wrap) {
                 let stroke = Stroke::new(1.0, palette.border);
@@ -1980,6 +2011,46 @@ pub fn show(
                     FontId::monospace(config.font_size * 0.9),
                     palette.text_dim.gamma_multiply(0.75),
                 );
+            }
+            // What the agent took out, written after the line now in its place.
+            for (line, gone) in review.iter().flat_map(|review| &review.removed) {
+                let index = geometry.index();
+                let shown = (*line).min(index.starts.len().saturating_sub(2));
+                let Some(top) = geometry.top(shown) else {
+                    continue;
+                };
+                let rest = text.get(index.starts[shown]..).unwrap_or_default();
+                let width = rest.split('\n').next().unwrap_or_default().chars().count();
+                let end = geometry.pos(index.start_of(shown) + width);
+                let more = match gone.len() {
+                    1 => String::new(),
+                    count => format!("  (+{} lines)", count - 1),
+                };
+                let first = gone.first().map_or("", |first| first.trim());
+                let font = FontId::monospace(config.font_size * 0.9);
+                let painted =
+                    ui.painter()
+                        .layout_no_wrap(format!("- {first}{more}"), font, ERROR_COLOR);
+                let at = pos2(
+                    origin.x + end.max.x + 4.0 * digit,
+                    origin.y + top + row_height / 2.0,
+                );
+                let rect = Align2::LEFT_CENTER
+                    .anchor_size(at, painted.size())
+                    .expand(2.0);
+                if !clip.intersects(rect) {
+                    continue;
+                }
+                ui.painter()
+                    .rect_filled(rect, CornerRadius::same(3), AGENT_REMOVED);
+                ui.painter()
+                    .galley(rect.min + vec2(2.0, 2.0), painted, ERROR_COLOR);
+                let hovered = ui.interact(rect, id.with(("removed", line)), Sense::hover());
+                hovered.on_hover_ui(|ui| {
+                    for removed in gone {
+                        ui.label(egui::RichText::new(removed).monospace().color(ERROR_COLOR));
+                    }
+                });
             }
             // A colour written in a page or a style sheet is underlined with itself.
             let coloured = config.language.is_markup()
@@ -2475,6 +2546,7 @@ mod tests {
             folds: None,
             coverage: &[],
             block_caret: false,
+            review: None,
             revision,
         }
     }
