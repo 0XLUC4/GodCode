@@ -130,7 +130,8 @@ pub fn show(ui: &mut Ui, blocks: &[Placed], zoom: f32) -> Vec<(f32, f32)> {
                         vec2(NEST + 4.0, ink.size),
                         egui::Label::new(mark).selectable(false),
                     );
-                    ui.label(job(&markdown::inline(text), ink));
+                    // In a row a label keeps to one line unless told to wrap.
+                    ui.add(egui::Label::new(job(&markdown::inline(text), ink)).wrap());
                 });
                 ui.add_space(ink.size * 0.3);
             }

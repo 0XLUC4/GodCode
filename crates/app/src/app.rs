@@ -5654,11 +5654,13 @@ impl GodApp {
                 }
                 self.chat.models = models;
             }
+            // The models of a provider not in use are no news.
+            Some(Ok(Err(_))) if self.chat.agent.is_some() => self.chat.listing = None,
             Some(Ok(Err(err))) => (self.chat.listing, self.chat.error) = (None, Some(err)),
             Some(Err(TryRecvError::Disconnected)) => self.chat.listing = None,
             Some(Err(TryRecvError::Empty)) | None => {}
         }
-        if !self.chat.listed {
+        if !self.chat.listed && self.chat.agent.is_none() {
             self.list_models(&ctx);
         }
         // Nothing more is asked while an answer, a say of the user or a tool is awaited.
@@ -5760,6 +5762,8 @@ impl GodApp {
         if agent != self.chat.agent {
             // Another agent does not know the talk of the first.
             self.chat.agent = agent;
+            // Back to a provider, its models are asked for again.
+            self.chat.listed = false;
             *self
                 .chat
                 .agent_session
@@ -5776,12 +5780,13 @@ impl GodApp {
         }
         ui.add_space(6.0);
         let mut suggested = None;
-        // Wide code in an answer scrolls across instead of pushing the chat out.
-        let said = ScrollArea::both().id_salt("assistant-said");
+        let said = ScrollArea::vertical().id_salt("assistant-said");
         let height = (ui.available_height() - 130.0).max(60.0);
         let said = said.max_height(height).auto_shrink(false);
-        said.stick_to_bottom(true).show(ui, |ui| {
-            Frame::new()
+        // In a room of its own: wide code in an answer is cut, it does not widen the chat.
+        in_room(ui, height, |ui| {
+            said.stick_to_bottom(true).show(ui, |ui| {
+                Frame::new()
                 .inner_margin(Margin::symmetric(12, 0))
                 .show(ui, |ui| {
                     if self.chat.messages.is_empty() {
@@ -5878,6 +5883,7 @@ impl GodApp {
                         });
                     }
                 });
+            })
         });
         if let Some(allowed) = allowed {
             let calls = std::mem::take(&mut self.chat.wanted);
@@ -9811,14 +9817,15 @@ impl GodApp {
             self.blocks = (key, markdown::blocks(&tab.text));
         }
         // The view being scrolled leads, the other one follows it.
-        let leads = ui.rect_contains_pointer(ui.max_rect())
+        // Under the pointer, the page is the user's: it follows the code only from elsewhere,
+        // else it would jump back to where the code could follow it.
+        let hovered = ui.rect_contains_pointer(ui.max_rect());
+        let leads = hovered
             && ui.input(|input| input.smooth_scroll_delta.y != 0.0 || input.pointer.any_down());
-        // A wide table or line scrolls across: grown wider than its panel, the page would
-        // push the panel out under the code.
-        let mut page = ScrollArea::both()
+        let mut page = ScrollArea::vertical()
             .id_salt("markdown-preview")
             .auto_shrink(false);
-        if !leads {
+        if !hovered {
             let starts = self.preview_starts.iter().copied();
             let wanted = preview::interpolate(starts, self.top_line);
             // Never past the last screenful of the page.
@@ -9827,11 +9834,15 @@ impl GodApp {
             page = page.vertical_scroll_offset(wanted.min(furthest));
         }
         let (blocks, zoom) = (&self.blocks.1, self.zoom);
-        let shown = page.show(ui, |ui| {
-            Frame::new()
-                .inner_margin(Margin::symmetric(24, 16))
-                .show(ui, |ui| preview::show(ui, blocks, zoom))
-                .inner
+        // In a room of its own: a wide table is cut, it does not push the panel under the code.
+        let height = ui.available_height();
+        let shown = in_room(ui, height, |ui| {
+            page.show(ui, |ui| {
+                Frame::new()
+                    .inner_margin(Margin::symmetric(24, 16))
+                    .show(ui, |ui| preview::show(ui, blocks, zoom))
+                    .inner
+            })
         });
         // The end of the text is the end of the page.
         let mut starts = shown.inner;
@@ -11393,6 +11404,18 @@ fn versions_of(path: &Path) -> Vec<(String, PathBuf)> {
 
 /// A list to pick from, with a field to narrow it when `typed` is given. `None` while it
 /// is open; then the row picked, or `None` when it was closed without picking.
+/// Run `add` in the room left in `ui`, `height` high at most: what it lays out wider is
+/// cut, and the room alone is taken from `ui`, so the panel around never widens.
+fn in_room<R>(ui: &mut Ui, height: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let mut rect = ui.available_rect_before_wrap();
+    rect.max.y = rect.max.y.min(rect.min.y + height);
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+    child.set_clip_rect(rect.intersect(ui.clip_rect()));
+    let inner = add(&mut child);
+    ui.advance_cursor_after_rect(rect);
+    inner
+}
+
 /// The kinds of file to pick for a new file called `name`: the first ones in a row, the
 /// others when asked. Returns the name with the extension of the one clicked.
 fn kind_chips(ui: &mut Ui, name: &str, kinds: &[(&'static str, &'static str)]) -> Option<String> {

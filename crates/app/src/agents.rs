@@ -45,12 +45,15 @@ impl Agent {
     /// Where its program is, when it is installed.
     pub fn found(self) -> Option<PathBuf> {
         let paths = std::env::var_os("PATH")?;
-        // As installed by npm on Windows, a program is a `.cmd` file.
-        let names = [
-            self.program().to_owned(),
-            format!("{}.cmd", self.program()),
-            format!("{}.exe", self.program()),
-        ];
+        // As installed by npm on Windows, a program is a `.cmd` file; the file of the same
+        // name without an extension is a script for Unix shells, Windows cannot run it.
+        let names = match cfg!(windows) {
+            true => vec![
+                format!("{}.exe", self.program()),
+                format!("{}.cmd", self.program()),
+            ],
+            false => vec![self.program().to_owned()],
+        };
         std::env::split_paths(&paths)
             .flat_map(|folder| names.iter().map(move |name| folder.join(name)))
             .find(|path| path.is_file())
