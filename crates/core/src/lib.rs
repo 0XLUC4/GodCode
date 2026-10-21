@@ -20,6 +20,7 @@ pub mod mock;
 pub mod modal;
 pub mod outline;
 pub mod ports;
+pub mod project;
 pub mod regex_lab;
 pub mod search;
 pub mod secrets;

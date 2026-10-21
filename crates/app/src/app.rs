@@ -34,6 +34,7 @@ use crate::{APP_NAME, branding, editor, platform, preview, tools};
 
 mod insight;
 mod power;
+mod wizard;
 
 const TAB_HEIGHT: f32 = 34.0;
 /// Widest a tab's file name gets before it is cut with an ellipsis.
@@ -1902,8 +1903,15 @@ pub struct GodApp {
     /// The address the page was last seen at, and the file last shown as a page.
     web_shown: String,
     web_file: Option<PathBuf>,
-    /// The project templates are shown, and the one chosen.
-    templates: Option<usize>,
+    /// The New Project window, when it shows.
+    new_project: Option<wizard::NewProject>,
+    /// Where the last project was made.
+    project_location: String,
+    /// Language servers whose offer to install was turned down for good, or for now.
+    servers_declined: Vec<String>,
+    servers_later: std::collections::HashSet<&'static str>,
+    /// The language server being installed in the terminal.
+    installing: Option<&'static str>,
     /// The shortcuts of the user: they win over the built-in ones.
     keymap: Vec<(Modifiers, Key, Cmd)>,
     /// The second editor is below the first rather than beside it.
@@ -2131,7 +2139,15 @@ impl GodApp {
             web_address: String::new(),
             web_shown: String::new(),
             web_file: None,
-            templates: None,
+            new_project: None,
+            project_location: get("project_location").unwrap_or_default(),
+            servers_declined: get("servers_declined")
+                .unwrap_or_default()
+                .lines()
+                .map(str::to_owned)
+                .collect(),
+            servers_later: Default::default(),
+            installing: None,
             keymap: load_keymap(),
             split_down: false,
             tests: (0, Vec::new()),
@@ -2360,6 +2376,21 @@ impl GodApp {
     }
 
     fn new_file(&mut self) {
+        if let Some(root) = self.folder() {
+            // Beside the file in front when it is in the project.
+            let beside = self
+                .tabs
+                .get(self.active)
+                .and_then(|tab| tab.path.as_deref()?.parent())
+                .filter(|dir| dir.starts_with(&root))
+                .map(Path::to_path_buf);
+            self.prompt = Some(Prompt {
+                kind: PromptKind::NewFile(beside.unwrap_or(root)),
+                name: String::new(),
+                focus: true,
+            });
+            return;
+        }
         let decoded = Decoded {
             text: String::new(),
             ending: LineEnding::Lf,
@@ -6189,45 +6220,6 @@ impl GodApp {
         }
     }
 
-    /// The projects to start from: pick one, then the folder to write it in.
-    fn templates_dialog(&mut self, ctx: &Context) {
-        let Some(mut selected) = self.templates.take() else {
-            return;
-        };
-        let rows: Vec<String> = tools::TEMPLATES
-            .iter()
-            .map(|(name, _)| (*name).to_owned())
-            .collect();
-        let Some(answer) = list_dialog(ctx, "New project", &rows, &mut selected, None) else {
-            self.templates = Some(selected);
-            return;
-        };
-        let Some((_, files)) = answer.and_then(|row| tools::TEMPLATES.get(row)) else {
-            return;
-        };
-        let Some(root) = platform::pick_folder(self.folder().as_deref()) else {
-            return;
-        };
-        // What is already there stays as it is.
-        let mut first = None;
-        for (name, content) in *files {
-            let file = root.join(name);
-            first.get_or_insert_with(|| file.clone());
-            if file.exists() {
-                continue;
-            }
-            let written = file.parent().map_or(Ok(()), std::fs::create_dir_all);
-            if let Err(err) = written.and_then(|()| std::fs::write(&file, content)) {
-                self.toasts.error(format!("Cannot write {name}: {err}"));
-                return;
-            }
-        }
-        self.open_folder(ctx, root);
-        if let Some(file) = first {
-            self.open_file(ctx, &file);
-        }
-    }
-
     /// Switch to the colour scheme at `index`.
     fn set_scheme(&mut self, ctx: &Context, index: usize) {
         let Some(scheme) = theme::scheme(index) else {
@@ -7339,7 +7331,7 @@ impl GodApp {
                     None => self.toasts.error("No test around the caret"),
                 }
             }
-            Cmd::NewProject => self.templates = Some(0),
+            Cmd::NewProject => self.open_new_project(),
             Cmd::DebugPanel => {
                 let shown = self.bottom == Some(Bottom::Debug);
                 self.bottom = (!shown).then_some(Bottom::Debug);
@@ -9713,7 +9705,7 @@ impl GodApp {
         let mut open_recent = None;
         ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             ui.vertical_centered(|ui| {
-                ui.set_max_width(600.0);
+                ui.set_max_width(700.0);
                 ui.add_space(48.0);
                 if let Some(logo) = &self.logo {
                     ui.add(
@@ -9729,22 +9721,28 @@ impl GodApp {
                 ui.add_space(24.0);
                 ui.horizontal(|ui| {
                     // Center the three primary buttons.
-                    let width = 3.0 * 180.0 + 2.0 * ui.spacing().item_spacing.x;
+                    let width = 4.0 * 160.0 + 3.0 * ui.spacing().item_spacing.x;
                     ui.add_space(((ui.available_width() - width) / 2.0).max(0.0));
-                    let label = with_icon(icon::FOLDER_OPEN, "Open folder…");
-                    let folder = Button::new(RichText::new(label).size(16.0).color(palette.bg))
+                    let label = with_icon(icon::FOLDER_PLUS, "New project…");
+                    let project = Button::new(RichText::new(label).size(16.0).color(palette.bg))
                         .fill(palette.accent)
                         .corner_radius(CornerRadius::same(10))
-                        .min_size(vec2(180.0, 44.0));
-                    if ui.add(folder).clicked() {
-                        clicked.push(Cmd::OpenFolder);
+                        .min_size(vec2(160.0, 44.0));
+                    if ui.add(project).clicked() {
+                        clicked.push(Cmd::NewProject);
                     }
                     let outlined = |glyph, label| {
                         Button::new(RichText::new(with_icon(glyph, label)).size(16.0))
                             .stroke(Stroke::new(1.0, palette.accent))
                             .corner_radius(CornerRadius::same(10))
-                            .min_size(vec2(180.0, 44.0))
+                            .min_size(vec2(160.0, 44.0))
                     };
+                    if ui
+                        .add(outlined(icon::FOLDER_OPEN, "Open folder…"))
+                        .clicked()
+                    {
+                        clicked.push(Cmd::OpenFolder);
+                    }
                     if ui.add(outlined(icon::FILE_CODE, "Open file…")).clicked() {
                         clicked.push(Cmd::OpenFile);
                     }
@@ -10129,6 +10127,25 @@ impl GodApp {
                     field.request_focus();
                 }
                 confirmed = field.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
+                if let PromptKind::NewFile(dir) = &prompt.kind {
+                    let root = self.folder();
+                    let shown = root
+                        .as_deref()
+                        .and_then(|root| dir.strip_prefix(root).ok())
+                        .filter(|inside| !inside.as_os_str().is_empty())
+                        .unwrap_or(dir);
+                    let place = format!("In {}", shown.display());
+                    ui.label(
+                        RichText::new(place)
+                            .size(12.0)
+                            .color(Palette::of(ui).text_dim),
+                    );
+                    ui.add_space(6.0);
+                    if let Some(name) = kind_chips(ui, &prompt.name, &self.file_kinds()) {
+                        prompt.name = name;
+                        prompt.focus = true;
+                    }
+                }
             }
             ui.add_space(14.0);
             ui.horizontal(|ui| {
@@ -10224,7 +10241,10 @@ impl GodApp {
                     }
                 }
                 if is_file {
-                    std::fs::File::create_new(&path).map_err(failed)?;
+                    use std::io::Write;
+                    let mut file = std::fs::File::create_new(&path).map_err(failed)?;
+                    let starter = godcode_core::project::starter(name);
+                    file.write_all(starter.as_bytes()).map_err(failed)?;
                     return Ok(Some(path));
                 }
                 Ok(None)
@@ -10448,6 +10468,12 @@ impl eframe::App for GodApp {
                     .show_separator_line(false)
                     .show(ui, |ui| self.breadcrumbs(ui, &mut clicked));
             }
+            if !zen && self.has_server_offer() {
+                Panel::top("server-offer")
+                    .frame(plain(palette.surface, Margin::symmetric(12, 4)))
+                    .show_separator_line(false)
+                    .show(ui, |ui| self.server_offer(ui));
+            }
             if self.find.open && !self.tabs.is_empty() {
                 Panel::top("find-bar")
                     .frame(plain(palette.surface, Margin::symmetric(12, 5)))
@@ -10524,7 +10550,7 @@ impl eframe::App for GodApp {
         self.merge_window(&ctx);
         self.database_window(&ctx);
         self.log_dialog(&ctx);
-        self.templates_dialog(&ctx);
+        self.new_project_window(&ctx);
         self.updates.show(&ctx);
         self.toasts.show(&ctx);
     }
@@ -10540,6 +10566,8 @@ impl eframe::App for GodApp {
         storage.set_string("minimap", flag(self.minimap));
         storage.set_string("keys", (self.keys as u8).to_string());
         storage.set_string("hints", flag(self.hints));
+        storage.set_string("project_location", self.project_location.clone());
+        storage.set_string("servers_declined", self.servers_declined.join("\n"));
         storage.set_string("layouts", layouts_text(&self.layouts));
         let allowed: Vec<&str> = self.plugins_allowed.iter().map(String::as_str).collect();
         storage.set_string("plugins_allowed", allowed.join("\n"));
@@ -11118,6 +11146,36 @@ fn versions_of(path: &Path) -> Vec<(String, PathBuf)> {
 
 /// A list to pick from, with a field to narrow it when `typed` is given. `None` while it
 /// is open; then the row picked, or `None` when it was closed without picking.
+/// The kinds of file to pick for a new file called `name`: the first ones in a row, the
+/// others when asked. Returns the name with the extension of the one clicked.
+fn kind_chips(ui: &mut Ui, name: &str, kinds: &[(&'static str, &'static str)]) -> Option<String> {
+    const SHOWN: usize = 10;
+    let current = name
+        .rsplit_once('.')
+        .map(|(_, extension)| extension.to_ascii_lowercase());
+    let mut picked = None;
+    let mut chips = |ui: &mut Ui, kinds: &[(&'static str, &'static str)]| {
+        ui.horizontal_wrapped(|ui| {
+            for (extension, label) in kinds {
+                let on = current.as_deref() == Some(*extension);
+                let chip = ui
+                    .selectable_label(on, format!(".{extension}"))
+                    .on_hover_text(*label);
+                if chip.clicked() {
+                    picked = Some(godcode_core::project::with_extension(name, extension));
+                }
+            }
+        });
+    };
+    chips(ui, &kinds[..SHOWN.min(kinds.len())]);
+    if kinds.len() > SHOWN {
+        egui::CollapsingHeader::new("More kinds")
+            .id_salt("more-kinds")
+            .show(ui, |ui| chips(ui, &kinds[SHOWN..]));
+    }
+    picked
+}
+
 fn list_dialog(
     ctx: &Context,
     title: &str,
