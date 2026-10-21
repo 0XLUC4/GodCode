@@ -1736,6 +1736,8 @@ pub struct GodApp {
     blocks: (u64, Vec<markdown::Placed>),
     /// Where the preview drew each block: its line, its distance from the top of the page.
     preview_starts: Vec<(f32, f32)>,
+    /// The top line of the code the preview last saw: it follows the code when that moves.
+    preview_top: Option<f32>,
     /// The line at the top of the editor, as of the last frame.
     top_line: f32,
     /// The whole file shows as a strip right of the editor.
@@ -2045,6 +2047,7 @@ impl GodApp {
             preview: get("preview").is_none_or(|value| value == "1"),
             blocks: (0, Vec::new()),
             preview_starts: Vec::new(),
+            preview_top: None,
             top_line: 0.0,
             minimap: get("minimap").is_none_or(|value| value == "1"),
             keys: match get("keys").as_deref() {
@@ -5677,7 +5680,7 @@ impl GodApp {
         ui.horizontal(|ui| {
             ui.add_space(12.0);
             ui.label(RichText::new(with_icon(icon::SPARKLE, "Assistant")).strong());
-            if asking || self.chat.listing.is_some() {
+            if self.chat.listing.is_some() {
                 ui.spinner();
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -5838,6 +5841,16 @@ impl GodApp {
                             ui.scope(|ui| preview::show(ui, laid, zoom));
                         }
                         ui.add_space(10.0);
+                    }
+                    // The answer awaited, where it will show.
+                    if self.chat.asking.is_some() {
+                        ui.horizontal(|ui| {
+                            ui.spinner();
+                            let source = self.chat.agent.map(crate::agents::Agent::name);
+                            let source = source.unwrap_or(self.chat.provider.name());
+                            let thinking = RichText::new(format!("{source} is thinking…"));
+                            ui.label(thinking.size(12.0).color(palette.text_dim));
+                        });
                     }
                     if let Some(error) = &self.chat.error {
                         ui.colored_label(palette.error, error);
@@ -9825,7 +9838,11 @@ impl GodApp {
         let mut page = ScrollArea::vertical()
             .id_salt("markdown-preview")
             .auto_shrink(false);
-        if !hovered {
+        // It follows the code when the code scrolls, not when the pointer leaves the page:
+        // a page longer than its code would jump back to where the code is.
+        let moved = self.preview_top != Some(self.top_line);
+        self.preview_top = Some(self.top_line);
+        if !hovered && moved {
             let starts = self.preview_starts.iter().copied();
             let wanted = preview::interpolate(starts, self.top_line);
             // Never past the last screenful of the page.
