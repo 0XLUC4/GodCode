@@ -1,10 +1,14 @@
 //! Coding agents installed on the computer (Claude Code, Codex), asked from the chat:
 //! each question runs the agent once, without a window, in the folder of the project.
-//! They only read: nothing is written by them, a change comes back as text to review.
+//! Allowed to, they change its files themselves; the project is read before, so each
+//! change can be looked at, kept or undone.
 
+use std::collections::HashMap;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::AtomicBool;
+use std::time::SystemTime;
 
 use crate::assistant::Message;
 
@@ -126,6 +130,7 @@ pub fn ask(
     folder: &Path,
     prompt: &str,
     session: Option<&str>,
+    edits: bool,
 ) -> Result<(String, Option<String>), String> {
     let program = agent.found().ok_or_else(|| {
         format!(
@@ -141,15 +146,22 @@ pub fn ask(
     match agent {
         Agent::ClaudeCode => {
             command.args(["-p", "--output-format", "json"]);
+            // Its edits are made without asking: they are reviewed in the chat after.
+            if edits {
+                command.args(["--permission-mode", "acceptEdits"]);
+            }
             if let Some(session) = session {
                 command.args(["--resume", session]);
             }
         }
         Agent::Codex => {
             command.args(["exec", "--skip-git-repo-check", "--color", "never"]);
-            command
-                .args(["--sandbox", "read-only", "-o"])
-                .arg(&answer_file);
+            let sandbox = if edits {
+                "workspace-write"
+            } else {
+                "read-only"
+            };
+            command.args(["--sandbox", sandbox, "-o"]).arg(&answer_file);
         }
     }
     command
@@ -184,6 +196,117 @@ pub fn ask(
                 Err(codex_failure(&String::from_utf8_lossy(&output.stderr)))
             }
         }
+    }
+}
+
+/// Files larger than this are not kept: a change to one is told, it cannot be undone.
+const KEPT_FILE: u64 = 2_000_000;
+/// All the files kept, at most.
+const KEPT_IN_ALL: u64 = 200_000_000;
+
+/// The files of a project as they were before an agent worked in it: when each was
+/// changed, and its bytes when they were kept.
+pub struct Snapshot {
+    root: PathBuf,
+    files: HashMap<PathBuf, (Option<SystemTime>, Option<Vec<u8>>)>,
+}
+
+/// What a file was before an agent changed it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Before {
+    /// It did not exist: the agent made it.
+    Missing,
+    Bytes(Vec<u8>),
+    /// Too large to have been kept.
+    Unknown,
+}
+
+/// A file an agent made, changed or deleted.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Change {
+    pub path: PathBuf,
+    pub before: Before,
+}
+
+impl Change {
+    /// The agent deleted it.
+    pub fn deleted(&self) -> bool {
+        !self.path.exists()
+    }
+}
+
+fn changed_at(path: &Path) -> Option<SystemTime> {
+    std::fs::metadata(path)
+        .and_then(|meta| meta.modified())
+        .ok()
+}
+
+/// Read the files of the project in `root`, as the search sees them.
+pub fn snapshot(root: &Path) -> Snapshot {
+    let mut kept = 0;
+    let files = godcode_core::search::files(root, &AtomicBool::new(false))
+        .into_iter()
+        .map(|path| {
+            let size = std::fs::metadata(&path).map_or(u64::MAX, |meta| meta.len());
+            let small = size <= KEPT_FILE && kept + size <= KEPT_IN_ALL;
+            let bytes = small.then(|| std::fs::read(&path).ok()).flatten();
+            kept += bytes.as_ref().map_or(0, |bytes| bytes.len() as u64);
+            let at = changed_at(&path);
+            (path, (at, bytes))
+        })
+        .collect();
+    Snapshot {
+        root: root.to_path_buf(),
+        files,
+    }
+}
+
+/// What changed in the project since `snapshot`, in the order of the paths.
+pub fn changes(snapshot: &Snapshot) -> Vec<Change> {
+    let now = godcode_core::search::files(&snapshot.root, &AtomicBool::new(false));
+    let mut changes: Vec<Change> = Vec::new();
+    for path in &now {
+        let before = match snapshot.files.get(path) {
+            None => Before::Missing,
+            Some((_, Some(bytes))) if std::fs::read(path).ok().as_ref() == Some(bytes) => continue,
+            Some((_, Some(bytes))) => Before::Bytes(bytes.clone()),
+            Some((at, None)) if changed_at(path) == *at => continue,
+            Some((_, None)) => Before::Unknown,
+        };
+        changes.push(Change {
+            path: path.clone(),
+            before,
+        });
+    }
+    for (path, (_, bytes)) in &snapshot.files {
+        if !path.exists() {
+            let before = bytes.clone().map_or(Before::Unknown, Before::Bytes);
+            changes.push(Change {
+                path: path.clone(),
+                before,
+            });
+        }
+    }
+    changes.sort_by(|a, b| a.path.cmp(&b.path));
+    changes
+}
+
+/// Put the file of `change` back as it was.
+pub fn undo(change: &Change) -> Result<(), String> {
+    let name = change.path.display();
+    match &change.before {
+        Before::Missing => {
+            std::fs::remove_file(&change.path).map_err(|err| format!("Cannot delete {name}: {err}"))
+        }
+        Before::Bytes(bytes) => {
+            let folder = change.path.parent().map_or(Ok(()), std::fs::create_dir_all);
+            folder
+                .and_then(|()| std::fs::write(&change.path, bytes))
+                .map_err(|err| format!("Cannot write {name}: {err}"))
+        }
+        Before::Unknown => Err(format!(
+            "{name} was too large to be kept: it cannot be undone"
+        )),
     }
 }
 
@@ -234,6 +357,76 @@ last words
             ),
             "last words"
         );
+    }
+
+    #[test]
+    fn changes_are_found_and_undone() {
+        let root = std::env::temp_dir().join(format!("godcode-agent-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::write(
+            root.join("src/main.rs"),
+            "fn main() {}
+",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("old.txt"),
+            "old
+",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("same.txt"),
+            "same
+",
+        )
+        .unwrap();
+        let before = snapshot(&root);
+        std::fs::write(
+            root.join("src/main.rs"),
+            "fn main() { run(); }
+",
+        )
+        .unwrap();
+        std::fs::remove_file(root.join("old.txt")).unwrap();
+        std::fs::write(
+            root.join("new.txt"),
+            "new
+",
+        )
+        .unwrap();
+        let found = changes(&before);
+        let names: Vec<String> = found
+            .iter()
+            .map(|change| {
+                change
+                    .path
+                    .strip_prefix(&root)
+                    .unwrap()
+                    .to_string_lossy()
+                    .replace('\\', "/")
+            })
+            .collect();
+        assert_eq!(names, ["new.txt", "old.txt", "src/main.rs"]);
+        assert_eq!(found[0].before, Before::Missing);
+        assert!(found[1].deleted());
+        for change in &found {
+            undo(change).unwrap();
+        }
+        assert!(!root.join("new.txt").exists());
+        assert_eq!(
+            std::fs::read_to_string(root.join("old.txt")).unwrap(),
+            "old
+"
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.join("src/main.rs")).unwrap(),
+            "fn main() {}
+"
+        );
+        assert!(changes(&before).is_empty());
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

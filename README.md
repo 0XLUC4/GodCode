@@ -39,7 +39,7 @@ New versions come through the Updates button: it downloads one and restarts on i
 - Live web preview inside the window
 - Database windows: SQLite files (read-only, with `SELECT`) and PostgreSQL
 - Docker: containers, images, compose
-- Assistant: a chat at the right of the window (Ctrl+Shift+I) that sees the file in front and its selection, with a local model through Ollama, Anthropic with your own key, or the Claude Code and Codex already installed on the computer (read-only); it can propose an edit you review first
+- Assistant: a chat at the right of the window (Ctrl+Shift+I) that sees the file in front and its selection, with a local model through Ollama, Anthropic with your own key, or the Claude Code and Codex already installed on the computer. Those agents can change the files of the open project themselves: each changed file is then listed to see its diff, keep it or undo it. Code in the answers is compact, with a Copy button
 - Plugins: WebAssembly modules run in a sandbox
 
 **Guards and insight, built in**

@@ -5459,8 +5459,6 @@ impl GodApp {
         use crate::assistant::Turn;
         let kept = Arc::clone(&self.chat.agent_session);
         let session = kept.lock().ok().and_then(|session| session.clone());
-        let system = self.chat_system(edit);
-        let prompt = crate::agents::prompt(&system, &self.chat.messages, session.is_some());
         let beside_file = || {
             let path = self.tabs.get(self.active)?.path.as_deref()?;
             path.parent().map(Path::to_path_buf)
@@ -5470,10 +5468,40 @@ impl GodApp {
             .or_else(beside_file)
             .or_else(|| std::env::current_dir().ok())
             .unwrap_or_default();
+        // Changes only in an open project: anywhere else there is nothing to review them in.
+        let edits = self.chat.agent_edits && self.folder().is_some();
+        let mut system = self.chat_system(edit);
+        if edits {
+            // The agent reads the files on disk: what is typed and not saved goes there first.
+            for index in 0..self.tabs.len() {
+                let tab = &self.tabs[index];
+                let inside = tab
+                    .path
+                    .as_deref()
+                    .is_some_and(|path| path.starts_with(&folder));
+                if tab.dirty && inside {
+                    self.save_tab(ctx, index, false);
+                }
+            }
+            system.push_str(&format!(
+                "\n\nYou work in the folder of the project, {}. Make the changes asked for \
+                 directly in its files: the user reviews each changed file in the editor, \
+                 and can undo it. Keep your answer short: say what you changed, without \
+                 repeating the code.",
+                folder.display()
+            ));
+        }
+        let prompt = crate::agents::prompt(&system, &self.chat.messages, session.is_some());
+        let found = Arc::clone(&self.chat.agent_changes);
         let (sender, receiver) = channel();
         let waking = ctx.clone();
         std::thread::spawn(move || {
-            let said = crate::agents::ask(agent, &folder, &prompt, session.as_deref());
+            let before = edits.then(|| crate::agents::snapshot(&folder));
+            let said = crate::agents::ask(agent, &folder, &prompt, session.as_deref(), edits);
+            // Told even when the agent failed: it may have changed files before.
+            if let (Some(before), Ok(mut slot)) = (before, found.lock()) {
+                slot.extend(crate::agents::changes(&before));
+            }
             let said = said.map(|(said, session)| {
                 if let (Some(session), Ok(mut slot)) = (session, kept.lock()) {
                     *slot = Some(session);
@@ -5485,6 +5513,128 @@ impl GodApp {
             waking.request_repaint();
         });
         self.chat.asking = Some(receiver);
+    }
+
+    /// The files the last run of the agent changed, put up for review; the editors of
+    /// those files read them again.
+    fn take_agent_changes(&mut self, ctx: &Context) {
+        let fresh = match self.chat.agent_changes.lock() {
+            Ok(mut slot) => std::mem::take(&mut *slot),
+            Err(_) => return,
+        };
+        if fresh.is_empty() {
+            return;
+        }
+        // A file changed again keeps what it was before the first change.
+        for change in fresh {
+            if !self
+                .chat
+                .changes
+                .iter()
+                .any(|known| known.path == change.path)
+            {
+                self.chat.changes.push(change);
+            }
+        }
+        self.reload_from_disk(ctx);
+        self.files_changed(ctx);
+    }
+
+    /// The files the agent changed, each to look at, keep or undo.
+    fn changes_view(&mut self, ui: &mut Ui) {
+        use crate::agents::Before;
+        if self.chat.changes.is_empty() {
+            return;
+        }
+        let palette = Palette::of(ui);
+        let root = self.folder();
+        let (mut keep, mut undo, mut diff) = (None, None, None);
+        let (mut keep_all, mut undo_all) = (false, false);
+        Frame::new()
+            .fill(palette.bg)
+            .corner_radius(CornerRadius::same(8))
+            .inner_margin(Margin::same(8))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    let count = self.chat.changes.len();
+                    let plural = if count == 1 { "" } else { "s" };
+                    let title = format!("{count} file{plural} changed by the agent");
+                    ui.label(RichText::new(title).size(12.0).strong());
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        undo_all = ui.small_button("Undo all").clicked();
+                        keep_all = ui.small_button("Keep all").clicked();
+                    });
+                });
+                ScrollArea::vertical()
+                    .id_salt("agent-changes")
+                    .max_height(150.0)
+                    .show(ui, |ui| {
+                        for (index, change) in self.chat.changes.iter().enumerate() {
+                            let inside = root
+                                .as_deref()
+                                .and_then(|root| change.path.strip_prefix(root).ok());
+                            let shown = inside.unwrap_or(&change.path).display().to_string();
+                            let (mark, color, what) = match (&change.before, change.deleted()) {
+                                (Before::Missing, _) => ("A", palette.success, "Made"),
+                                (_, true) => ("D", palette.error, "Deleted"),
+                                _ => ("M", palette.accent_text, "Changed"),
+                            };
+                            ui.horizontal(|ui| {
+                                let mark = RichText::new(mark).monospace().strong().color(color);
+                                ui.label(mark).on_hover_text(what);
+                                let name = RichText::new(shown.replace('\\', "/")).size(12.0);
+                                ui.label(name)
+                                    .on_hover_text(change.path.display().to_string());
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    let tip = "Put the file back as it was";
+                                    if ui.small_button("Undo").on_hover_text(tip).clicked() {
+                                        undo = Some(index);
+                                    }
+                                    if ui.small_button("Keep").clicked() {
+                                        keep = Some(index);
+                                    }
+                                    if ui.small_button("Diff").clicked() {
+                                        diff = Some(index);
+                                    }
+                                });
+                            });
+                        }
+                    });
+            });
+        ui.add_space(6.0);
+        if let Some(change) = diff.and_then(|index| self.chat.changes.get(index)) {
+            let before = match &change.before {
+                Before::Bytes(bytes) => String::from_utf8_lossy(bytes).into_owned(),
+                _ => String::new(),
+            };
+            let now = std::fs::read(&change.path)
+                .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+                .unwrap_or_default();
+            let title = format!("{}: before  |  now", file_name(&change.path));
+            self.diff = Some((title, rows_between(&before, &now)));
+        }
+        if let Some(index) = keep {
+            self.chat.changes.remove(index);
+        }
+        if keep_all {
+            self.chat.changes.clear();
+        }
+        let undone: Vec<crate::agents::Change> = match (undo_all, undo) {
+            (true, _) => std::mem::take(&mut self.chat.changes),
+            (false, Some(index)) => vec![self.chat.changes.remove(index)],
+            (false, None) => Vec::new(),
+        };
+        if undone.is_empty() {
+            return;
+        }
+        for change in &undone {
+            if let Err(err) = crate::agents::undo(change) {
+                self.toasts.error(err);
+            }
+        }
+        let ctx = ui.ctx().clone();
+        self.reload_from_disk(&ctx);
+        self.files_changed(&ctx);
     }
 
     /// Send the talk as it stands to the model, with the tools there are on offer.
@@ -5648,6 +5798,7 @@ impl GodApp {
             Some(Err(TryRecvError::Disconnected)) => self.chat.asking = None,
             Some(Err(TryRecvError::Empty)) | None => {}
         }
+        self.take_agent_changes(&ctx);
         match self.chat.listing.as_ref().map(Receiver::try_recv) {
             Some(Ok(Ok(models))) => {
                 self.chat.listing = None;
@@ -5734,8 +5885,10 @@ impl GodApp {
                 }
             });
             if agent.is_some() {
-                let note = RichText::new("its own model and login").size(12.0);
-                ui.label(note.color(palette.text_dim));
+                let tip = "It changes the files of the open project itself; each change can \
+                           then be looked at, kept or undone";
+                ui.checkbox(&mut self.chat.agent_edits, "Can edit the project")
+                    .on_hover_text(tip);
                 return;
             }
             let chosen = match self.chat.model.is_empty() {
@@ -5784,7 +5937,12 @@ impl GodApp {
         ui.add_space(6.0);
         let mut suggested = None;
         let said = ScrollArea::vertical().id_salt("assistant-said");
-        let height = (ui.available_height() - 130.0).max(60.0);
+        // Room kept under the talk: the field, and the changes to review when there are some.
+        let review = match self.chat.changes.len() {
+            0 => 0.0,
+            count => (count as f32 * 30.0).min(150.0) + 50.0,
+        };
+        let height = (ui.available_height() - 130.0 - review).max(60.0);
         let said = said.max_height(height).auto_shrink(false);
         // In a room of its own: wide code in an answer is cut, it does not widen the chat.
         in_room(ui, height, |ui| {
@@ -5838,7 +5996,7 @@ impl GodApp {
                                 }
                             });
                             // Laid out as the page of a Markdown file is: its code in blocks.
-                            ui.scope(|ui| preview::show(ui, laid, zoom));
+                            ui.scope(|ui| preview::show_compact(ui, laid, zoom));
                         }
                         ui.add_space(10.0);
                     }
@@ -5951,6 +6109,7 @@ impl GodApp {
         Frame::new()
             .inner_margin(Margin::symmetric(12, 0))
             .show(ui, |ui| {
+                self.changes_view(ui);
                 // The file sent with the question: a click leaves it out, or takes it back.
                 match self.tabs.get(self.active) {
                     Some(tab) if tab.media.is_some() => {
@@ -6006,10 +6165,14 @@ impl GodApp {
                         let label = RichText::new(with_icon(icon::PAPER_PLANE_RIGHT, "Send"));
                         let button = Button::new(label.color(palette.bg)).fill(palette.accent);
                         send = (ui.add_enabled(!asking, button).clicked() || entered) && !asking;
-                        let tip = "Ask for a change to the file in front: it is shown for you \
-                                   to accept";
-                        let change = ui.add_enabled(!asking, Button::new("Edit file"));
-                        edit = change.on_hover_text(tip).clicked();
+                        // An agent that edits the project needs no such button: it is asked.
+                        let edits_itself = self.chat.agent.is_some() && self.chat.agent_edits;
+                        if !edits_itself {
+                            let tip = "Ask for a change to the file in front: it is shown for you \
+                                       to accept";
+                            let change = ui.add_enabled(!asking, Button::new("Edit file"));
+                            edit = change.on_hover_text(tip).clicked();
+                        }
                     });
                 });
             });
@@ -11046,6 +11209,11 @@ struct Chat {
     /// keeps, to resume.
     agent: Option<crate::agents::Agent>,
     agent_session: Arc<std::sync::Mutex<Option<String>>>,
+    /// The agent changes the files of the project itself; what it changed in its last
+    /// run, handed over by its thread; the changes not reviewed yet.
+    agent_edits: bool,
+    agent_changes: Arc<std::sync::Mutex<Vec<crate::agents::Change>>>,
+    changes: Vec<crate::agents::Change>,
 }
 
 impl Chat {
@@ -11082,6 +11250,9 @@ impl Chat {
             without_file: false,
             agent: provider.and_then(crate::agents::Agent::named),
             agent_session: Arc::default(),
+            agent_edits: true,
+            agent_changes: Arc::default(),
+            changes: Vec::new(),
         }
     }
 }

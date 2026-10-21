@@ -75,6 +75,16 @@ fn rule(ui: &mut Ui, color: Color32) {
 /// Draw `blocks` down `ui`. Returns where each one starts: its line, and how far below the
 /// top of the page it is.
 pub fn show(ui: &mut Ui, blocks: &[Placed], zoom: f32) -> Vec<(f32, f32)> {
+    show_as(ui, blocks, zoom, false)
+}
+
+/// [`show`] for a narrow place, such as the answers of the chat: its code small, in a
+/// box of limited height.
+pub fn show_compact(ui: &mut Ui, blocks: &[Placed], zoom: f32) {
+    show_as(ui, blocks, zoom, true);
+}
+
+fn show_as(ui: &mut Ui, blocks: &[Placed], zoom: f32, compact: bool) -> Vec<(f32, f32)> {
     let palette = Palette::of(ui);
     let dark = ui.visuals().dark_mode;
     let grey = |level: u8| Color32::from_rgb(level, level, level);
@@ -136,18 +146,44 @@ pub fn show(ui: &mut Ui, blocks: &[Placed], zoom: f32) -> Vec<(f32, f32)> {
                 ui.add_space(ink.size * 0.3);
             }
             Block::Code { language, text } => {
+                let size = ink.size * if compact { 0.8 } else { 0.93 };
                 Frame::new()
                     .fill(palette.surface)
                     .corner_radius(CornerRadius::same(6))
-                    .inner_margin(Margin::same(10))
+                    .inner_margin(Margin::same(if compact { 6 } else { 10 }))
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
-                        ui.label(code(
-                            text,
-                            Language::fenced(language),
-                            ink.size * 0.93,
-                            dark,
-                        ));
+                        ui.horizontal(|ui| {
+                            let named = if language.is_empty() {
+                                "code"
+                            } else {
+                                language
+                            };
+                            let named = egui::RichText::new(named).size(11.0);
+                            ui.label(named.color(palette.text_dim));
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    let label = format!("{} Copy", icon::COPY);
+                                    let copy =
+                                        egui::Button::new(egui::RichText::new(label).size(11.0))
+                                            .frame_when_inactive(false);
+                                    if ui.add(copy).on_hover_text("Copy the code").clicked() {
+                                        ui.ctx().copy_text(text.clone());
+                                    }
+                                },
+                            );
+                        });
+                        let laid = code(text, Language::fenced(language), size, dark);
+                        if compact {
+                            // Long code scrolls in its box instead of filling the chat.
+                            egui::ScrollArea::both()
+                                .id_salt(("code", *line))
+                                .max_height(220.0)
+                                .show(ui, |ui| ui.label(laid));
+                        } else {
+                            ui.label(laid);
+                        }
                     });
                 ui.add_space(ink.size * 0.7);
             }
