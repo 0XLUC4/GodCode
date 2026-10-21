@@ -599,7 +599,9 @@ impl GodApp {
                     job.wrap.max_width = wrap;
                     let mut at = 0;
                     for mark in &marks {
-                        if mark.start < at || mark.end > text.len() {
+                        let fits =
+                            text.is_char_boundary(mark.start) && text.is_char_boundary(mark.end);
+                        if mark.start < at || mark.end > text.len() || !fits {
                             continue;
                         }
                         job.append(

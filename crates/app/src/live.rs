@@ -78,6 +78,29 @@ fn content_type(path: &Path) -> &'static str {
     }
 }
 
+/// `path` with its `%XX` escapes turned back into what they stand for.
+fn decode(path: &str) -> String {
+    let bytes = path.as_bytes();
+    let mut decoded = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while at < bytes.len() {
+        let hex = path
+            .get(at + 1..at + 3)
+            .and_then(|hex| u8::from_str_radix(hex, 16).ok());
+        match (bytes[at], hex) {
+            (b'%', Some(byte)) => {
+                decoded.push(byte);
+                at += 3;
+            }
+            (byte, _) => {
+                decoded.push(byte);
+                at += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&decoded).into_owned()
+}
+
 /// The file of `root` a request path names; `None` for a path that would leave the folder.
 fn resolve(root: &Path, requested: &str) -> Option<PathBuf> {
     let path = requested.split(['?', '#']).next().unwrap_or("");
@@ -112,7 +135,7 @@ fn answer(mut stream: TcpStream, root: &Path, version: &AtomicU64) {
         let now = version.load(Ordering::Relaxed).to_string();
         ("200 OK", "text/plain", now.into_bytes())
     } else {
-        let file = resolve(root, &requested.replace("%20", " "));
+        let file = resolve(root, &decode(requested));
         match file
             .as_deref()
             .and_then(|file| Some((file, std::fs::read(file).ok()?)))
@@ -190,5 +213,11 @@ mod tests {
             content_type(Path::new("x.html")),
             "text/html; charset=utf-8"
         );
+    }
+
+    #[test]
+    fn escaped_names_are_read_back() {
+        assert_eq!(decode("/caf%C3%A9%20x.html"), "/café x.html");
+        assert_eq!(decode("/100%"), "/100%");
     }
 }

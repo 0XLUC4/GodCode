@@ -1474,6 +1474,8 @@ enum Closing {
 struct Repo {
     branch: Option<String>,
     changes: Vec<Change>,
+    /// The top of the repository: the paths of `changes` start there.
+    top: PathBuf,
 }
 
 /// A place the caret was at, to come back to.
@@ -2274,6 +2276,7 @@ impl GodApp {
         self.search.hits.clear();
         self.search.done = false;
         self.remember(&root);
+        self.terminal = None;
         self.explorer = Some(Explorer::new(root));
         self.side = Side::Explorer;
         self.sidebar = true;
@@ -3045,9 +3048,15 @@ impl GodApp {
                 "-b",
                 "-uall",
             ];
+            let top = tools::git(&root, &["rev-parse", "--show-toplevel"]);
+            let top = top.map_or(root.clone(), |top| PathBuf::from(top.trim()));
             let repo = tools::git(&root, &args).ok().map(|printed| {
                 let (branch, changes) = git::parse_status(&printed);
-                Repo { branch, changes }
+                Repo {
+                    branch,
+                    changes,
+                    top,
+                }
             });
             // The folder may have been closed meanwhile: nobody listens then.
             let _ = sender.send(repo);
@@ -3167,7 +3176,8 @@ impl GodApp {
                 let mut commit: Vec<&str> = commit;
                 commit.push("--");
                 commit.extend(ticked.iter().copied());
-                tools::git(&root, &named(&["add"])).and_then(|_| tools::git(&root, &commit))
+                let top = self.repo.as_ref().map_or(root.as_path(), |repo| &repo.top);
+                tools::git(top, &named(&["add"])).and_then(|_| tools::git(top, &commit))
             }
         };
         let went = committed.is_ok();
@@ -3384,7 +3394,11 @@ impl GodApp {
             self.refresh_git(&ctx);
         }
         if let Some(path) = open {
-            self.open_file(&ctx, &root.join(path));
+            let top = self
+                .repo
+                .as_ref()
+                .map_or(root.clone(), |repo| repo.top.clone());
+            self.open_file(&ctx, &top.join(path));
         }
     }
 
@@ -6777,7 +6791,17 @@ impl GodApp {
         let (Some(hash), Some(root)) = (hash, self.folder()) else {
             return;
         };
-        match tools::git(&root, &["show", "--no-color", "--format=", &hash]) {
+        match tools::git(
+            &root,
+            &[
+                "-c",
+                "core.quotepath=off",
+                "show",
+                "--no-color",
+                "--format=",
+                &hash,
+            ],
+        ) {
             Ok(printed) => {
                 let title = format!("Commit {hash}: before  |  after");
                 self.diff = Some((title, git::side_by_side(&printed, true)));
@@ -7312,10 +7336,11 @@ impl GodApp {
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return Ok(None);
         };
-        let formatted = match tools::format_external(tab.language.name, &tab.text) {
-            Some(formatted) => formatted?,
-            None => format::format(&tab.text, tab.language, &tab.indent.unit()),
-        };
+        let formatted =
+            match tools::format_external(tab.language.name, &tab.text, tab.path.as_deref()) {
+                Some(formatted) => formatted?,
+                None => format::format(&tab.text, tab.language, &tab.indent.unit()),
+            };
         if formatted == tab.text {
             return Ok(None);
         }
@@ -10706,7 +10731,7 @@ impl GodApp {
                     return Ok(None);
                 }
                 // On Windows a change of case only "exists" already: it is the same file.
-                let same = file_name(old).eq_ignore_ascii_case(name);
+                let same = std::fs::canonicalize(old).ok() == std::fs::canonicalize(&new).ok();
                 if new.exists() && !same {
                     return Err(format!("{name} already exists"));
                 }

@@ -314,7 +314,8 @@ fn read_message(reader: &mut impl BufRead) -> Option<Value> {
     }
     let mut body = vec![0; length?];
     reader.read_exact(&mut body).ok()?;
-    serde_json::from_slice(&body).ok()
+    // A message that is no JSON is skipped as `null`: the server is still there.
+    Some(serde_json::from_slice(&body).unwrap_or(Value::Null))
 }
 
 /// With `GODCODE_LSP_LOG` set, print every message exchanged: to see why a server stays
@@ -1039,12 +1040,24 @@ fn signature(result: &Value) -> Option<(String, Option<(usize, usize)>)> {
     let which = chosen["activeParameter"].as_u64();
     let which = which.or(result["activeParameter"].as_u64()).unwrap_or(0) as usize;
     let active = match &chosen["parameters"][which]["label"] {
-        Value::String(name) => label.find(name.as_str()).map(|byte| {
-            let start = label[..byte].chars().count();
-            (start, start + name.chars().count())
-        }),
+        Value::String(name) => {
+            let from = label.find('(').map_or(0, |open| open + 1);
+            label[from..].find(name.as_str()).map(|byte| {
+                let start = label[..from + byte].chars().count();
+                (start, start + name.chars().count())
+            })
+        }
         Value::Array(ends) => {
-            let end = |index: usize| Some(ends.get(index)?.as_u64()? as usize);
+            // The protocol counts in UTF-16 units, the editor in chars.
+            let char_at = |units: usize| {
+                let mut seen = 0;
+                let before = |ch: &char| {
+                    seen += ch.len_utf16();
+                    seen <= units
+                };
+                label.chars().take_while(before).count()
+            };
+            let end = |index: usize| Some(char_at(ends.get(index)?.as_u64()? as usize));
             end(0).zip(end(1))
         }
         _ => None,
@@ -1238,6 +1251,10 @@ mod tests {
         );
         assert_eq!(read_message(&mut reader), Some(json!({})));
         assert_eq!(read_message(&mut reader), None);
+        let broken = "Content-Length: 14\r\n\r\n{\"a\":\"\\ud83d\"}Content-Length: 2\r\n\r\n{}";
+        let mut reader = broken.as_bytes();
+        assert_eq!(read_message(&mut reader), Some(Value::Null));
+        assert_eq!(read_message(&mut reader), Some(json!({})));
     }
 
     #[test]
@@ -1281,6 +1298,16 @@ mod tests {
             Some(("f(x)".to_owned(), Some((2, 3))))
         );
         assert_eq!(signature(&Value::Null), None);
+        // A name is found among the parameters, not in the name of the function.
+        let plain = json!({ "signatures": [
+            { "label": "max(a, b)", "parameters": [{ "label": "a" }, { "label": "b" }] }
+        ]});
+        assert_eq!(signature(&plain).expect("signature").1, Some((4, 5)));
+        // Offsets come in UTF-16 units: the emoji is two of them, one char.
+        let wide = json!({ "signatures": [
+            { "label": "\u{1f600}(x)", "parameters": [{ "label": [3, 4] }] }
+        ]});
+        assert_eq!(signature(&wide).expect("signature").1, Some((2, 3)));
     }
 
     #[test]

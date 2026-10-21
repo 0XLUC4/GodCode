@@ -158,7 +158,8 @@ pub fn move_lines(text: &mut String, selection: Range<usize>, up: bool) -> Optio
         let shift = text[below.clone()].chars().count() + 1;
         let moved = format!("{}\n{}", &text[below.clone()], &text[block.clone()]);
         text.replace_range(block.start..below.end, &moved);
-        Some(selection.start + shift..selection.end + shift)
+        let len = text.chars().count();
+        Some((selection.start + shift).min(len)..(selection.end + shift).min(len))
     }
 }
 
@@ -240,7 +241,7 @@ pub fn toggle_comment(text: &mut String, selection: Range<usize>, prefix: &str) 
         }
         // Line the markers up on the least indented line.
         let column = code()
-            .map(|line| line.len() - line.trim_start().len())
+            .map(|line| line.len() - line.trim_start_matches([' ', '\t']).len())
             .min()
             .unwrap_or(0);
         let every_line = code().next().is_none();
@@ -633,7 +634,8 @@ mod tests {
                 let shift = text[below.clone()].chars().count() + 1;
                 let moved = format!("{}\n{}", &text[below.clone()], &text[block.clone()]);
                 text.replace_range(block.start..below.end, &moved);
-                Some(selection.start + shift..selection.end + shift)
+                let len = text.chars().count();
+                Some((selection.start + shift).min(len)..(selection.end + shift).min(len))
             }
         }
 
@@ -709,7 +711,7 @@ mod tests {
                     });
                 }
                 let column = code()
-                    .map(|line| line.len() - line.trim_start().len())
+                    .map(|line| line.len() - line.trim_start_matches([' ', '\t']).len())
                     .min()
                     .unwrap_or(0);
                 let every_line = code().next().is_none();
@@ -976,5 +978,15 @@ mod tests {
             |text, selection, round| expand_selection(text, language(round), &selection),
             |text, selection, round| old::expand_selection(text, language(round), &selection),
         );
+    }
+
+    #[test]
+    fn unicode_spaces_and_the_last_line_break_nothing() {
+        let mut text = "\u{a0}a\n \u{a0}b".to_owned();
+        toggle_comment(&mut text, 0..6, "//");
+        assert_eq!(text, "// \u{a0}a\n//  \u{a0}b");
+        let mut text = "aa\nbb".to_owned();
+        assert_eq!(move_lines(&mut text, 0..3, false), Some(3..5));
+        assert_eq!(text, "bb\naa");
     }
 }

@@ -47,12 +47,15 @@ fn fold(text: &str, match_case: bool) -> Cow<'_, str> {
     if match_case {
         return Cow::Borrowed(text);
     }
-    let lower = text.to_lowercase();
-    if lower.len() == text.len() {
-        Cow::Owned(lower)
-    } else {
-        Cow::Owned(text.to_ascii_lowercase())
-    }
+    // Each char alone, kept when its lowercase has another length: byte offsets stay valid.
+    let lower = text.chars().map(|ch| {
+        let mut lower = ch.to_lowercase();
+        match (lower.next(), lower.next()) {
+            (Some(low), None) if low.len_utf8() == ch.len_utf8() => low,
+            _ => ch,
+        }
+    });
+    Cow::Owned(lower.collect())
 }
 
 /// Byte offsets in `line` where `needle` (already folded) occurs, without overlaps.
@@ -380,5 +383,10 @@ mod tests {
         assert_eq!(hits[1].preview, "// main here");
         assert_eq!(hits[1].at.line, 1);
         std::fs::remove_dir_all(&root).expect("cleanup");
+    }
+
+    #[test]
+    fn a_letter_that_changes_length_leaves_the_others_folded() {
+        assert_eq!(find("\u{130} \u{c9}", "\u{e9}", false).len(), 1);
     }
 }

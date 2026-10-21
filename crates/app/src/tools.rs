@@ -59,12 +59,22 @@ pub fn run_command(language: &str, file: &Path) -> Option<String> {
         let call = if cfg!(windows) { "& " } else { "" };
         then(build, format!("{call}\"{program}\""))
     };
-    let extension = file.extension().and_then(|it| it.to_str()).unwrap_or_default();
+    let extension = file
+        .extension()
+        .and_then(|it| it.to_str())
+        .unwrap_or_default();
     match language {
-        "Rust" => match cargo_root(file) {
+        "Rust" => match file
+            .ancestors()
+            .skip(1)
+            .find(|folder| folder.join("Cargo.toml").is_file())
+        {
             Some(root) => {
                 let manifest = root.join("Cargo.toml");
-                Some(format!("cargo run --manifest-path \"{}\"", manifest.display()))
+                Some(format!(
+                    "cargo run --manifest-path \"{}\"",
+                    manifest.display()
+                ))
             }
             None => compiled("rustc"),
         },
@@ -77,7 +87,10 @@ pub fn run_command(language: &str, file: &Path) -> Option<String> {
         "Kotlin" => {
             let jar = file.with_extension("jar");
             let jar = jar.display();
-            let build = format!("kotlinc \"{}\" -include-runtime -d \"{jar}\"", file.display());
+            let build = format!(
+                "kotlinc \"{}\" -include-runtime -d \"{jar}\"",
+                file.display()
+            );
             then(build, format!("java -jar \"{jar}\""))
         }
         "C#" => with("dotnet run"),
@@ -134,7 +147,7 @@ pub fn checker(language: &str, file: &Path) -> Option<Checker> {
             "python",
             vec![
                 "-c",
-                "import ast,sys; ast.parse(open(sys.argv[1], encoding='utf-8').read(), sys.argv[1])",
+                "import ast,sys; ast.parse(open(sys.argv[1], encoding='utf-8-sig').read(), sys.argv[1])",
                 &path,
             ],
             parent(file),
@@ -185,6 +198,8 @@ pub fn with_places(command: &str, file: Option<&Path>, folder: Option<&Path>) ->
     let mut command = command.to_owned();
     for (place, path) in places {
         if let Some(path) = path {
+            let bare = format!("\"{}\"", path.display());
+            command = command.replace(&format!("\"{place}\""), &bare);
             command = command.replace(place, &quoted(path));
         }
     }
@@ -518,7 +533,11 @@ pub fn git(folder: &Path, args: &[&str]) -> Result<String, String> {
 
 /// Format `text` with the formatter of its language, when one is installed: `Some(Err)`
 /// is what it complained about, `None` that there is none to run.
-pub fn format_external(language: &str, text: &str) -> Option<Result<String, String>> {
+pub fn format_external(
+    language: &str,
+    text: &str,
+    file: Option<&Path>,
+) -> Option<Result<String, String>> {
     use std::io::Write as _;
     use std::process::Stdio;
     let (program, args): (&str, &[&str]) = match language {
@@ -532,6 +551,9 @@ pub fn format_external(language: &str, text: &str) -> Option<Result<String, Stri
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    if let Some(folder) = file.and_then(Path::parent) {
+        command.current_dir(folder);
+    }
     hidden(&mut command);
     let mut child = command.spawn().ok()?;
     let mut stdin = child.stdin.take()?;
@@ -718,6 +740,10 @@ mod tests {
             ),
             "python \"C:/my site/src/main.py\" --out C:/work/out main.py"
         );
+        assert_eq!(
+            with_places("python \"${file}\"", Some(file), None),
+            "python \"C:/my site/src/main.py\""
+        );
         // Nothing to write in: the command is left as it is.
         assert_eq!(with_places("run ${file}", None, None), "run ${file}");
     }
@@ -739,9 +765,14 @@ mod tests {
         );
         assert_eq!(run_command("Markdown", script), None);
         let built = run_command("C", Path::new("C:/work/hello.c")).unwrap_or_default();
-        assert!(built.starts_with("gcc \"C:/work/hello.c\" -o \"C:/work/hello"), "{built}");
+        assert!(
+            built.starts_with("gcc \"C:/work/hello.c\" -o \"C:/work/hello"),
+            "{built}"
+        );
         assert!(built.ends_with("hello.exe\" }") || built.ends_with("&& \"C:/work/hello\""));
-        for language in ["C++", "C#", "Kotlin", "Swift", "Dart", "Zig", "Haskell", "Perl", "R"] {
+        for language in [
+            "C++", "C#", "Kotlin", "Swift", "Dart", "Zig", "Haskell", "Perl", "R",
+        ] {
             assert!(run_command(language, script).is_some(), "{language}");
         }
         assert_eq!(

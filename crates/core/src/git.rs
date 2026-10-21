@@ -229,13 +229,20 @@ pub fn side_by_side(diff: &str, titles: bool) -> Vec<Row> {
             unpaired = rows.len();
             continue;
         }
-        if let Some(names) = line.strip_prefix("diff --git a/") {
+        if line.starts_with("diff ") {
             started = false;
-            let name = names.split(" b/").next().unwrap_or(names).to_owned();
+            let names = line.strip_prefix("diff --git ").unwrap_or_default();
+            let names = names.trim_start_matches('"').trim_start_matches("a/");
+            let name = names.split(" b/").next().unwrap_or(names);
+            let name = name
+                .split(" \"b/")
+                .next()
+                .unwrap_or(name)
+                .trim_end_matches('"');
             if titles {
                 rows.push(Row {
-                    old: Some((0, name.clone())),
-                    new: Some((0, name)),
+                    old: Some((0, name.to_owned())),
+                    new: Some((0, name.to_owned())),
                 });
             }
             continue;
@@ -413,5 +420,14 @@ mod tests {
                 (21, 1, LineChange::Deleted),
             ]
         );
+    }
+
+    #[test]
+    fn a_quoted_name_starts_a_file_of_its_own() {
+        let printed = "diff --git a/a.txt b/a.txt\n@@ -1 +1 @@\n-x\n+y\n\
+diff --git \"a/c\\303\\251.txt\" \"b/c\\303\\251.txt\"\n--- \"a/c.txt\"\n+++ \"b/c.txt\"\n";
+        let rows = side_by_side(printed, true);
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[2].old, Some((0, "c\\303\\251.txt".to_owned())));
     }
 }
