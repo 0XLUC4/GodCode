@@ -1192,6 +1192,8 @@ struct Tab {
     id: u64,
     /// A picture, a video or a sound shown in place of a text.
     media: Option<media::Media>,
+    /// What a coding agent changed in it, at the revision it was found for.
+    review: Option<(u64, crate::agents::Review)>,
     name: String,
     path: Option<PathBuf>,
     text: String,
@@ -1265,6 +1267,7 @@ impl Tab {
         Self {
             id,
             media: None,
+            review: None,
             name,
             language: path.as_deref().map_or_else(Language::plain, Language::of),
             path,
@@ -5540,6 +5543,36 @@ impl GodApp {
         self.files_changed(ctx);
     }
 
+    /// Find again what the agent changed in tab `index` when its text moved on.
+    fn refresh_review(&mut self, index: usize) {
+        use crate::agents::Before;
+        let tab = &self.tabs[index];
+        let change = tab.path.as_ref().and_then(|path| {
+            let mut changes = self.chat.changes.iter();
+            changes.find(|change| change.path == *path)
+        });
+        let before = match change.map(|change| &change.before) {
+            _ if tab.text.len() > editor::LARGE_BYTES => None,
+            Some(Before::Bytes(bytes)) => Some(String::from_utf8_lossy(bytes)),
+            Some(Before::Missing) => Some("".into()),
+            _ => None,
+        };
+        let Some(before) = before else {
+            self.tabs[index].review = None;
+            return;
+        };
+        if tab
+            .review
+            .as_ref()
+            .is_some_and(|(at, _)| *at == tab.revision)
+        {
+            return;
+        }
+        let review = crate::agents::review(&before, &tab.text);
+        let tab = &mut self.tabs[index];
+        tab.review = Some((tab.revision, review));
+    }
+
     /// The files the agent changed, each to look at, keep or undo.
     fn changes_view(&mut self, ui: &mut Ui) {
         use crate::agents::Before;
@@ -6003,11 +6036,11 @@ impl GodApp {
                     // The answer awaited, where it will show.
                     if self.chat.asking.is_some() {
                         ui.horizontal(|ui| {
-                            ui.spinner();
+                            ui.add(egui::Spinner::new().size(10.0));
                             let source = self.chat.agent.map(crate::agents::Agent::name);
                             let source = source.unwrap_or(self.chat.provider.name());
                             let thinking = RichText::new(format!("{source} is thinking…"));
-                            ui.label(thinking.size(12.0).color(palette.text_dim));
+                            ui.label(thinking.size(10.5).color(palette.text_dim));
                         });
                     }
                     if let Some(error) = &self.chat.error {
@@ -6157,6 +6190,10 @@ impl GodApp {
                 let field = ui.add(field);
                 if std::mem::take(&mut self.chat.focus) {
                     field.request_focus();
+                    // The editor is drawn after: asked for the keyboard too, it would win.
+                    for tab in &mut self.tabs {
+                        tab.view.focus = false;
+                    }
                 }
                 ui.horizontal(|ui| {
                     let dim = RichText::new("Enter sends · Shift+Enter new line").size(11.0);
@@ -7470,6 +7507,7 @@ impl GodApp {
             folds: None,
             coverage: &[],
             block_caret: false,
+            review: None,
             revision: 0,
         };
         let id = tab.editor_id();
@@ -9729,6 +9767,7 @@ impl GodApp {
     /// caret (completions, signature, documentation, the page of a Markdown file) is for
     /// the editor that has the keyboard.
     fn editor_pane(&mut self, ui: &mut Ui, clicked: &mut Vec<Cmd>, index: usize, second: bool) {
+        self.refresh_review(index);
         if self.tabs[index].media.is_some() {
             self.media_view(ui, index, second);
             return;
@@ -9841,6 +9880,7 @@ impl GodApp {
             folds: tab.folds.as_ref().map(|(stamp, list)| (*stamp, &**list)),
             revision: tab.revision,
             block_caret: front && self.keys == Keys::Vim && self.vim.mode != modal::Mode::Insert,
+            review: tab.review.as_ref().map(|(_, review)| review),
         };
         let id = tab.editor_id();
         let mut menu = |ui: &mut Ui| {

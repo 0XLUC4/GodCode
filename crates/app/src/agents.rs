@@ -221,6 +221,33 @@ pub enum Before {
     Unknown,
 }
 
+/// What an agent changed in a file, for the editor to colour until it is kept or undone.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Review {
+    /// The lines it wrote, counted from 0.
+    pub added: Vec<std::ops::Range<usize>>,
+    /// The lines it took out, each group with the line (from 0) now standing in its place.
+    pub removed: Vec<(usize, Vec<String>)>,
+}
+
+/// How `now` differs from the text the file had `before` the agent.
+pub fn review(before: &str, now: &str) -> Review {
+    let before = before.replace("\r\n", "\n");
+    let old: Vec<&str> = before.lines().collect();
+    let mut review = Review::default();
+    for edit in godcode_core::merge::diff(&before, now) {
+        if !edit.new.is_empty() {
+            review.added.push(edit.new.clone());
+        }
+        let gone = old.get(edit.old.clone()).unwrap_or_default();
+        if !gone.is_empty() {
+            let gone = gone.iter().map(|line| (*line).to_owned()).collect();
+            review.removed.push((edit.new.start, gone));
+        }
+    }
+    review
+}
+
 /// A file an agent made, changed or deleted.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Change {
@@ -313,6 +340,16 @@ pub fn undo(change: &Change) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reviews() {
+        let review = super::review("a\r\nb\r\nc\r\n", "a\nB\nc\nd\n");
+        assert_eq!(review.added, vec![1..2, 3..4]);
+        assert_eq!(review.removed, vec![(1, vec!["b".to_owned()])]);
+        assert_eq!(super::review("", "x\n").added, vec![0..1]);
+        let gone = super::review("x\ny\n", "x\n").removed;
+        assert_eq!(gone, vec![(1, vec!["y".to_owned()])]);
+    }
 
     fn said(from_user: bool, text: &str) -> Message {
         Message {
