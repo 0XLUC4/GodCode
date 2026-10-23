@@ -9197,6 +9197,60 @@ impl GodApp {
                 let name = file_name(&path);
                 self.prompt = Some(prompt(PromptKind::Delete(path), name));
             }
+            Action::Move(from, into) => {
+                let ctx = ui.ctx().clone();
+                match self.move_into(&from, &into) {
+                    Ok(()) => self.files_changed(&ctx),
+                    Err(err) => self.toasts.error(err),
+                }
+            }
+            Action::Reveal(path) => {
+                let folder = if path.is_dir() {
+                    &path
+                } else {
+                    path.parent().unwrap_or(&path)
+                };
+                if let Err(err) = tools::open_in_browser(&folder.display().to_string()) {
+                    self.toasts.error(err);
+                }
+            }
+        }
+    }
+
+    /// Move the file or folder `from` into the folder `into`, with its open tabs.
+    fn move_into(&mut self, from: &Path, into: &Path) -> Result<(), String> {
+        let name = file_name(from);
+        let to = into.join(&name);
+        if into.starts_with(from) {
+            return Err(format!("Cannot move {name} into itself"));
+        }
+        if to.exists() {
+            return Err(format!("{name} already exists in {}", file_name(into)));
+        }
+        std::fs::rename(from, &to).map_err(|err| format!("Cannot move {name}: {err}"))?;
+        self.retarget_tabs(from, &to);
+        if let Some(explorer) = &mut self.explorer {
+            explorer.expand(into);
+        }
+        Ok(())
+    }
+
+    /// Files under `old` now live under `new`: the tabs showing them follow.
+    fn retarget_tabs(&mut self, old: &Path, new: &Path) {
+        for tab in &mut self.tabs {
+            let Some(inside) = tab
+                .path
+                .as_deref()
+                .and_then(|open| open.strip_prefix(old).ok())
+            else {
+                continue;
+            };
+            let moved = if inside.as_os_str().is_empty() {
+                new.to_path_buf()
+            } else {
+                new.join(inside)
+            };
+            tab.set_path(moved);
         }
     }
 
@@ -10801,21 +10855,7 @@ impl GodApp {
                 }
                 std::fs::rename(old, &new)
                     .map_err(|err| format!("Cannot rename to {name}: {err}"))?;
-                for tab in &mut self.tabs {
-                    let Some(inside) = tab
-                        .path
-                        .as_deref()
-                        .and_then(|open| open.strip_prefix(old).ok())
-                    else {
-                        continue;
-                    };
-                    let moved = if inside.as_os_str().is_empty() {
-                        new.clone()
-                    } else {
-                        new.join(inside)
-                    };
-                    tab.set_path(moved);
-                }
+                self.retarget_tabs(old, &new);
                 Ok(None)
             }
         }
