@@ -45,13 +45,13 @@ const MINIMAP_COLUMN: f32 = 0.75;
 /// Lines kept in view by sticky scroll, and how far above the view they are looked for.
 const STICKY_LINES: usize = 4;
 const STICKY_REACH: usize = 3000;
-const ADDED_COLOR: Color32 = Color32::from_rgb(0x58, 0x8C, 0x2C);
+pub(crate) const ADDED_COLOR: Color32 = Color32::from_rgb(0x58, 0x8C, 0x2C);
 /// Behind the line the debugged program is stopped at.
 const STOPPED_COLOR: Color32 = Color32::from_rgba_premultiplied(0x4A, 0x3C, 0x08, 0x70);
 /// The lines a coding agent wrote, and what it took out.
 const AGENT_ADDED: Color32 = Color32::from_rgba_premultiplied(0x12, 0x3C, 0x1E, 0x60);
 const AGENT_REMOVED: Color32 = Color32::from_rgba_premultiplied(0x4A, 0x14, 0x14, 0x60);
-const MODIFIED_COLOR: Color32 = Color32::from_rgb(0x1B, 0x81, 0xA8);
+pub(crate) const MODIFIED_COLOR: Color32 = Color32::from_rgb(0x1B, 0x81, 0xA8);
 
 /// A problem underlined in the text.
 pub struct Squiggle {

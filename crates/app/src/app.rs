@@ -23,7 +23,7 @@ use godcode_core::syntax::Language;
 use godcode_core::{Decoded, Indent, LineEnding, complete, edit, format, fuzzy};
 use godcode_lsp::Event as ServerEvent;
 
-use crate::explorer::{Action, Explorer};
+use crate::explorer::{self, Action, Explorer};
 use crate::field::Hint;
 use crate::servers::{self, Servers};
 use crate::terminal::Terminal;
@@ -1445,7 +1445,7 @@ enum PromptKind {
     SaveAs(u64, PathBuf),
     NewFolder(PathBuf),
     Rename(PathBuf),
-    Delete(PathBuf),
+    Delete(Vec<PathBuf>),
     /// Rename every occurrence of this word in the active file.
     Word(String),
     /// The condition under which the debugger stops on this line of the active file.
@@ -1476,8 +1476,10 @@ enum Closing {
 struct Repo {
     branch: Option<String>,
     changes: Vec<Change>,
-    /// The top of the repository: the paths of `changes` start there.
+    /// The top of the repository: the paths of `changes` and `ignored` start there.
     top: PathBuf,
+    /// What Git ignores; a whole ignored folder ends with `/`.
+    ignored: Vec<String>,
 }
 
 /// A place the caret was at, to come back to.
@@ -2801,6 +2803,12 @@ impl GodApp {
         if let Some(receiver) = &self.repo_incoming
             && let Ok(repo) = receiver.try_recv()
         {
+            if let Some(explorer) = &mut self.explorer {
+                match &repo {
+                    Some(repo) => explorer.set_git(&repo.top, &repo.changes, &repo.ignored),
+                    None => explorer.set_git(Path::new(""), &[], &[]),
+                }
+            }
             self.repo = repo;
             self.repo_incoming = None;
         }
@@ -3056,10 +3064,23 @@ impl GodApp {
             let top = top.map_or(root.clone(), |top| PathBuf::from(top.trim()));
             let repo = tools::git(&root, &args).ok().map(|printed| {
                 let (branch, changes) = git::parse_status(&printed);
+                let ignored = [
+                    "-c",
+                    "core.quotepath=off",
+                    "ls-files",
+                    "--others",
+                    "--ignored",
+                    "--exclude-standard",
+                    "--directory",
+                ];
+                let ignored = tools::git(&top, &ignored)
+                    .map(|printed| printed.lines().map(str::to_owned).collect())
+                    .unwrap_or_default();
                 Repo {
                     branch,
                     changes,
                     top,
+                    ignored,
                 }
             });
             // The folder may have been closed meanwhile: nobody listens then.
@@ -8661,9 +8682,20 @@ impl GodApp {
             }
         }
         taps.down = shift_held;
-        let dropped = ctx.input(|input| input.raw.dropped_files.clone());
-        for path in dropped.into_iter().filter_map(|file| file.path) {
-            self.open_path(ctx, &path);
+        let dropped: Vec<PathBuf> = ctx.input(|input| {
+            let files = input.raw.dropped_files.iter();
+            files.filter_map(|file| file.path.clone()).collect()
+        });
+        // Dropped on a folder of the tree, files are copied there; elsewhere they open.
+        let folder =
+            platform::cursor(ctx).and_then(|pos| self.explorer.as_ref()?.folder_at(ctx, pos));
+        match folder {
+            Some(folder) if !dropped.is_empty() => self.copy_all(ctx, &dropped, &folder),
+            _ => {
+                for path in dropped {
+                    self.open_path(ctx, &path);
+                }
+            }
         }
     }
 
@@ -9193,16 +9225,38 @@ impl GodApp {
                 let name = file_name(&path);
                 self.prompt = Some(prompt(PromptKind::Rename(path), name));
             }
-            Action::Delete(path) => {
-                let name = file_name(&path);
-                self.prompt = Some(prompt(PromptKind::Delete(path), name));
+            Action::Delete(paths) => {
+                let name = match paths.as_slice() {
+                    [one] => file_name(one),
+                    many => format!("{} items", many.len()),
+                };
+                self.prompt = Some(prompt(PromptKind::Delete(paths), name));
             }
-            Action::Move(from, into) => {
+            Action::Move(paths, into) => {
+                let results = paths
+                    .iter()
+                    .map(|from| self.move_into(from, &into))
+                    .collect();
+                self.after_files(ui.ctx(), results);
+            }
+            Action::Copy(paths, into) => {
                 let ctx = ui.ctx().clone();
-                match self.move_into(&from, &into) {
-                    Ok(()) => self.files_changed(&ctx),
-                    Err(err) => self.toasts.error(err),
-                }
+                self.copy_all(&ctx, &paths, &into);
+            }
+            Action::Duplicate(paths) => {
+                let results = paths
+                    .iter()
+                    .map(|from| {
+                        let folder = from.parent().unwrap_or(from);
+                        explorer::copy_into(from, folder).map(|_| ())
+                    })
+                    .collect();
+                self.after_files(ui.ctx(), results);
+            }
+            Action::Changed => {
+                let ctx = ui.ctx().clone();
+                self.files_changed(&ctx);
+                self.refresh_git(&ctx);
             }
             Action::Reveal(path) => {
                 let folder = if path.is_dir() {
@@ -9214,6 +9268,29 @@ impl GodApp {
                     self.toasts.error(err);
                 }
             }
+        }
+    }
+
+    /// Copy files and folders into `into`, opening it to show them.
+    fn copy_all(&mut self, ctx: &Context, paths: &[PathBuf], into: &Path) {
+        let results = paths
+            .iter()
+            .map(|from| explorer::copy_into(from, into).map(|_| ()))
+            .collect();
+        if let Some(explorer) = &mut self.explorer {
+            explorer.expand(into);
+        }
+        self.after_files(ctx, results);
+    }
+
+    /// After file operations: the tree is read again and the first failure told.
+    fn after_files(&mut self, ctx: &Context, results: Vec<Result<(), String>>) {
+        if results.iter().any(Result::is_ok) {
+            self.files_changed(ctx);
+            self.refresh_git(ctx);
+        }
+        if let Some(Err(err)) = results.into_iter().find(Result::is_err) {
+            self.toasts.error(err);
         }
     }
 
@@ -10792,8 +10869,8 @@ impl GodApp {
             | PromptKind::Value(..)
             | PromptKind::Layout
             | PromptKind::Postgres => Ok(None),
-            PromptKind::Delete(path) => {
-                trash::delete(path).map_err(|err| format!("Cannot delete {name}: {err}"))?;
+            PromptKind::Delete(paths) => {
+                trash::delete_all(paths).map_err(|err| format!("Cannot delete {name}: {err}"))?;
                 // Unchanged editors of what is gone close; edited ones keep their text.
                 let mut index = 0;
                 while index < self.tabs.len() {
@@ -10801,7 +10878,7 @@ impl GodApp {
                     let gone = tab
                         .path
                         .as_deref()
-                        .is_some_and(|open| open.starts_with(path));
+                        .is_some_and(|open| paths.iter().any(|path| open.starts_with(path)));
                     if gone && !tab.dirty {
                         self.close_tab(ctx, index);
                     } else {
