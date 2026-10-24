@@ -270,7 +270,13 @@ impl Terminal {
             let top = area.min + egui::vec2(0.0, f32::from(row) * row_height);
             let rect = egui::Rect::from_min_size(top, egui::vec2(area.width(), row_height));
             let job = row_job(screen, row, cols, &font, &palette);
-            ui.put(rect, Label::new(job).extend().selectable(true));
+            // Each row from the left edge, cell under cell (`put` would centre it).
+            let cell = egui::UiBuilder::new()
+                .max_rect(rect)
+                .layout(egui::Layout::left_to_right(egui::Align::Min));
+            ui.scope_builder(cell, |ui| {
+                ui.add(Label::new(job).extend().selectable(true));
+            });
         }
         let (cursor_row, cursor_col) = screen.cursor_position();
         if focused && self.running && !screen.hide_cursor() && screen.scrollback() == 0 {
@@ -463,6 +469,34 @@ mod tests {
         assert!(wait_for(&mut terminal, "42"));
         terminal.stop();
         assert!(!terminal.is_running());
+    }
+
+    #[test]
+    fn rows_start_at_the_left_edge() {
+        let ctx = Context::default();
+        let mut terminal = Terminal::start(&std::env::temp_dir(), &ctx, &[]).expect("a shell");
+        terminal.stop();
+        terminal.screen.process(b"\x1b[2J\x1b[Hshort");
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(800.0, 300.0),
+            )),
+            ..Default::default()
+        };
+        let output = ctx.run_ui(input, |ui| terminal.show(ui));
+        let lefts: Vec<f32> = output
+            .shapes
+            .iter()
+            .filter_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(text) if text.galley.text().starts_with("short") => {
+                    Some(text.pos.x)
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(lefts.len(), 1);
+        assert!(lefts[0] < 20.0, "drawn at {lefts:?}");
     }
 
     /// What installers do to ask a choice: read the arrows key by key.
