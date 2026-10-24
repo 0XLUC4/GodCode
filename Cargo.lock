@@ -1502,7 +1502,7 @@ dependencies = [
 
 [[package]]
 name = "godcode"
-version = "1.6.1"
+version = "1.6.2"
 dependencies = [
  "eframe",
  "egui",
@@ -1524,7 +1524,7 @@ dependencies = [
 
 [[package]]
 name = "godcode-core"
-version = "1.6.1"
+version = "1.6.2"
 dependencies = [
  "md-5",
  "regex",
@@ -1535,7 +1535,7 @@ dependencies = [
 
 [[package]]
 name = "godcode-lsp"
-version = "1.6.1"
+version = "1.6.2"
 dependencies = [
  "serde_json",
 ]
