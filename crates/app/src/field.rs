@@ -1628,9 +1628,11 @@ pub fn show(
                 input.consume_key(shifted, Key::Z) || input.consume_key(Modifiers::COMMAND, Key::Y);
             (input.consume_key(Modifiers::COMMAND, Key::Z), redo)
         });
-        // A plain text that is known as it is: the lines touched alone are read again.
+        // A plain text that is known as it is: the lines touched alone are read again. Code
+        // with no colours yet (an empty file) is read again, or what is typed stays plain.
+        let plain_text = std::ptr::eq(look.language, Language::plain());
         let live = match &mut cache.index {
-            Some(index) if known.is_some() && index.plain() && !undo && !redo => {
+            Some(index) if known.is_some() && index.plain() && plain_text && !undo && !redo => {
                 Some(Arc::make_mut(index))
             }
             _ => None,
@@ -1989,6 +1991,50 @@ pub fn show(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn code_typed_in_an_empty_file_is_coloured_at_once() {
+        let ctx = egui::Context::default();
+        let language = Language::of(std::path::Path::new("a.js"));
+        let font = FontId::monospace(13.0);
+        let id = Id::new("field");
+        let (mut text, mut cache, mut folded) = (String::new(), Cache::default(), Vec::new());
+        let mut revision = 0;
+        for (time, typed) in [(0.0, ""), (0.1, "import"), (0.2, " x")] {
+            let input = egui::RawInput {
+                events: vec![Event::Text(typed.to_owned())],
+                time: Some(time),
+                focused: true,
+                ..Default::default()
+            };
+            let _ = ctx.run_ui(input, |ui| {
+                ui.memory_mut(|memory| memory.request_focus(id));
+                let look = Look {
+                    language,
+                    font: &font,
+                    dark: true,
+                    margin: Margin::ZERO,
+                    min_size: vec2(400.0, 300.0),
+                    hints: &[],
+                    folds: None,
+                    block_caret: false,
+                    wrap: false,
+                    revision,
+                };
+                if show(ui, id, &mut text, &look, &mut cache, &mut folded).changed {
+                    revision += 1;
+                }
+            });
+        }
+        assert_eq!(text, "import x");
+        let spans = cache.index.as_ref().expect("an index").spans().to_vec();
+        assert!(
+            spans
+                .iter()
+                .any(|span| span.token == syntax::Token::Keyword),
+            "{spans:?}"
+        );
+    }
 
     #[test]
     fn a_caret_moves_by_lines_and_by_words() {
