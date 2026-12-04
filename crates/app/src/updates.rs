@@ -1,12 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use egui::text::{LayoutJob, TextFormat};
-use egui::{
-    Button, Color32, Context, FontFamily, FontId, Id, Modal, Response, RichText, ScrollArea, Ui,
-    vec2,
-};
-use egui_phosphor::regular as icon;
+use crate::lite::{Color32, Context};
 
 const REPO: &str = "0XLUC4/GodCode";
 const ASSET_NAME: &str = "GodCode-windows-x64.exe";
@@ -66,24 +61,6 @@ impl Default for Updates {
             close_now: false,
         })))
     }
-}
-
-pub fn add_bold_font(fonts: &mut egui::FontDefinitions) {
-    let mut family = fonts
-        .families
-        .get(&FontFamily::Proportional)
-        .cloned()
-        .unwrap_or_default();
-    if let Some(bytes) = bold_font() {
-        fonts.font_data.insert(
-            BOLD_FAMILY.to_owned(),
-            egui::FontData::from_owned(bytes).into(),
-        );
-        family.insert(0, BOLD_FAMILY.to_owned());
-    }
-    fonts
-        .families
-        .insert(FontFamily::Name(BOLD_FAMILY.into()), family);
 }
 
 fn bold_font() -> Option<Vec<u8>> {
@@ -170,171 +147,9 @@ impl Updates {
         }
     }
 
-    pub fn button(&self, ui: &mut Ui) -> Response {
-        let newest = self.newest();
-        let tip = newest.as_ref().map_or_else(
-            || "Updates".to_owned(),
-            |release| format!("Update available: {}", release.tag),
-        );
-        let response = ui
-            .add_sized(
-                vec2(22.0, 22.0),
-                Button::new(RichText::new(icon::ARROW_CIRCLE_UP).size(14.0))
-                    .frame_when_inactive(false),
-            )
-            .on_hover_text(tip);
-        if newest.is_some() {
-            let dot = response.rect.right_top() + vec2(-4.0, 4.0);
-            ui.painter().circle_filled(dot, 3.5, DOWNLOAD_BLUE);
-        }
-        if response.clicked() {
-            self.open(ui.ctx());
-        }
-        response
-    }
-
     pub fn relaunch(&self) {
         if let Some(Some(program)) = self.with(|inner| inner.restart.take()) {
             let _ = std::process::Command::new(program).spawn();
-        }
-    }
-
-    pub fn show(&self, ctx: &Context) {
-        if self.with(|inner| std::mem::take(&mut inner.close_now)) == Some(true) {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-        }
-        if self.with(|inner| inner.open) != Some(true) {
-            return;
-        }
-        let mut close = false;
-        let response = Modal::new(Id::new("updates")).show(ctx, |ui| {
-            ui.set_width(460.0);
-            self.body(ui);
-            ui.add_space(12.0);
-            close = ui.button("Close").clicked();
-        });
-        if close || response.should_close() {
-            self.with(|inner| inner.open = false);
-        }
-    }
-
-    fn body(&self, ui: &mut Ui) {
-        let dim = ui.visuals().weak_text_color();
-        let error = ui.visuals().error_fg_color;
-        ui.label(
-            RichText::new(format!("{}  Updates", icon::ARROW_CIRCLE_UP))
-                .size(18.0)
-                .strong(),
-        );
-        ui.add_space(6.0);
-        let current = env!("CARGO_PKG_VERSION");
-        let Some(check) = self.with(|inner| inner.check.clone()) else {
-            return;
-        };
-        match check {
-            Check::Idle | Check::Loading => {
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.label("Looking for new versions…");
-                });
-            }
-            Check::Failed(err) => {
-                ui.label(RichText::new(err).color(error));
-                if ui
-                    .button(format!("{}  Try again", icon::ARROW_CLOCKWISE))
-                    .clicked()
-                {
-                    self.check(ui.ctx());
-                }
-            }
-            Check::Ready(releases) => {
-                let newest = releases.iter().find(|release| release.is_newer());
-                let status = match newest {
-                    Some(release) => {
-                        format!("{} is out. You have version {current}.", release.tag)
-                    }
-                    None => format!("You have the latest version ({current})."),
-                };
-                ui.label(RichText::new(status).strong());
-                ui.add_space(6.0);
-                if releases.is_empty() {
-                    ui.label(RichText::new("No release published yet.").color(dim));
-                }
-                ScrollArea::vertical()
-                    .max_height(380.0)
-                    .auto_shrink([false, true])
-                    .show(ui, |ui| {
-                        for release in &releases {
-                            ui.separator();
-                            ui.horizontal(|ui| {
-                                ui.label(RichText::new(&release.name).size(16.0).strong());
-                                if release.is_newer() {
-                                    ui.label(RichText::new("New").color(DOWNLOAD_BLUE).strong());
-                                }
-                            });
-                            ui.label(
-                                RichText::new(format!("{} · {}", release.tag, release.date))
-                                    .small()
-                                    .color(dim),
-                            );
-                            if !release.notes.is_empty() {
-                                markdown(ui, &release.notes);
-                            }
-                            let latest = newest.is_some_and(|newest| newest.tag == release.tag);
-                            match (&release.asset, latest && CAN_INSTALL) {
-                                (Some(asset), true) => self.install_row(ui, asset),
-                                _ if !release.url.is_empty() => {
-                                    ui.hyperlink_to(
-                                        format!("{}  View on GitHub", icon::ARROW_SQUARE_OUT),
-                                        &release.url,
-                                    );
-                                }
-                                _ => {}
-                            }
-                        }
-                    });
-            }
-        }
-        ui.add_space(6.0);
-        ui.hyperlink_to(
-            "All releases on GitHub",
-            format!("https://github.com/{REPO}/releases"),
-        );
-    }
-
-    fn install_row(&self, ui: &mut Ui, asset: &str) {
-        ui.add_space(4.0);
-        let Some(state) = self.with(|inner| inner.install.clone()) else {
-            return;
-        };
-        if matches!(state, Install::Downloading) {
-            ui.horizontal(|ui| {
-                ui.spinner();
-                ui.label(format!(
-                    "Downloading the update… {} restarts when it is done.",
-                    crate::APP_NAME
-                ));
-            });
-            return;
-        }
-        let text = RichText::new(format!("{}  Download and install", icon::DOWNLOAD_SIMPLE))
-            .color(Color32::WHITE)
-            .strong();
-        let button = Button::new(text)
-            .fill(DOWNLOAD_BLUE)
-            .min_size(vec2(0.0, 30.0));
-        if ui
-            .add(button)
-            .on_hover_text(format!(
-                "Replace {} with this version and restart",
-                crate::APP_NAME
-            ))
-            .clicked()
-        {
-            self.install(ui.ctx(), asset.to_owned());
-        }
-        if let Install::Failed(err) = state {
-            ui.label(RichText::new(err).color(ui.visuals().error_fg_color));
         }
     }
 
@@ -355,60 +170,6 @@ impl Updates {
             });
             ctx.request_repaint();
         });
-    }
-}
-
-fn markdown(ui: &mut Ui, text: &str) {
-    let color = ui.visuals().text_color();
-    let size = 14.0;
-    let line_job = |line: &str, size: f32, all_bold: bool, width: f32| {
-        let mut job = LayoutJob::default();
-        job.wrap.max_width = width;
-        for (index, part) in line.split("**").enumerate() {
-            let family = if all_bold || index % 2 == 1 {
-                FontFamily::Name(BOLD_FAMILY.into())
-            } else {
-                FontFamily::Proportional
-            };
-            job.append(
-                &part.replace('`', ""),
-                0.0,
-                TextFormat {
-                    font_id: FontId::new(size, family),
-                    color,
-                    ..Default::default()
-                },
-            );
-        }
-        job
-    };
-    for line in text.lines() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            ui.add_space(4.0);
-            continue;
-        }
-        if let Some(heading) = trimmed.strip_prefix('#') {
-            let heading = heading.trim_start_matches('#').trim();
-            ui.label(line_job(heading, size + 1.0, true, ui.available_width()));
-            continue;
-        }
-        let bullet = ["- ", "* ", "+ "]
-            .iter()
-            .find_map(|marker| trimmed.strip_prefix(marker));
-        match bullet {
-            Some(item) => {
-                ui.horizontal_top(|ui| {
-                    ui.label(RichText::new("•").size(size).color(color));
-                    let width = ui.available_width();
-                    // In a row a label runs on: this one is told to go to the next line.
-                    ui.add(egui::Label::new(line_job(item, size, false, width)).wrap());
-                });
-            }
-            None => {
-                ui.label(line_job(trimmed, size, false, ui.available_width()));
-            }
-        }
     }
 }
 

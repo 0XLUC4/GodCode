@@ -1,4 +1,4 @@
-//! Classic monochrome palette (black on white, white on black) and egui style setup.
+//! Classic monochrome palette (black on white, white on black) and the colour schemes.
 //!
 //! Beside the built-in [`SCHEMES`], the user writes themes of their own in a JSON file
 //! ([`EXAMPLE`] shows its shape): [`parse_user_themes`] reads it, [`set_user_themes`] puts
@@ -6,9 +6,10 @@
 
 use std::sync::{PoisonError, RwLock};
 
-use egui::{Color32, Context, CornerRadius, Shadow, Stroke, Style, Theme, Ui, Visuals, vec2};
 use godcode_core::syntax::Token;
 use serde_json::{Map, Value};
+
+use crate::lite::Color32;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Palette {
@@ -70,11 +71,7 @@ impl Palette {
     };
 
     /// The colours of the scheme in use.
-    pub fn of(_ui: &Ui) -> Self {
-        current().palette
-    }
-
-    pub fn of_ctx(_ctx: &Context) -> Self {
+    pub fn current() -> Self {
         current().palette
     }
 }
@@ -241,92 +238,10 @@ pub fn scheme_index(name: &str) -> Option<usize> {
     scheme_names().iter().position(|known| *known == name)
 }
 
-/// Set up the interface once, in scheme `index`.
-pub fn install(ctx: &Context, index: usize) {
-    ctx.options_mut(|options| options.zoom_with_keyboard = false);
-    apply(ctx, index);
-}
-
 /// Switch to scheme `index`; an index that names no scheme gives the first one.
-pub fn apply(ctx: &Context, index: usize) {
+pub fn apply(index: usize) {
     let scheme = scheme(index).unwrap_or(&SCHEMES[0]);
     *CURRENT.write().unwrap_or_else(PoisonError::into_inner) = Some(scheme);
-    let (theme, visuals) = if scheme.dark {
-        (Theme::Dark, Visuals::dark())
-    } else {
-        (Theme::Light, Visuals::light())
-    };
-    ctx.style_mut_of(theme, |style| configure(style, visuals, &scheme.palette));
-    ctx.set_theme(theme);
-}
-
-fn configure(style: &mut Style, mut visuals: Visuals, p: &Palette) {
-    let radius = CornerRadius::same(7);
-    let shadow_alpha = if visuals.dark_mode { 110 } else { 28 };
-    visuals.panel_fill = p.panel;
-    visuals.window_fill = p.panel;
-    visuals.window_stroke = Stroke::new(1.0, p.border);
-    visuals.window_corner_radius = CornerRadius::same(12);
-    visuals.menu_corner_radius = CornerRadius::same(9);
-    visuals.window_shadow = Shadow {
-        offset: [0, 10],
-        blur: 28,
-        spread: 0,
-        color: Color32::from_black_alpha(shadow_alpha),
-    };
-    visuals.popup_shadow = Shadow {
-        offset: [0, 6],
-        blur: 16,
-        spread: 0,
-        color: Color32::from_black_alpha(shadow_alpha / 4 * 3),
-    };
-    visuals.extreme_bg_color = p.bg;
-    visuals.faint_bg_color = p.surface;
-    visuals.code_bg_color = p.surface;
-    visuals.override_text_color = Some(p.text);
-    visuals.hyperlink_color = p.accent_text;
-    visuals.error_fg_color = p.error;
-    visuals.warn_fg_color = p.text;
-    visuals.selection.bg_fill = p.selected;
-    visuals.selection.stroke = Stroke::new(1.0, p.accent_text);
-
-    let widgets = &mut visuals.widgets;
-    widgets.noninteractive.bg_fill = p.panel;
-    widgets.noninteractive.weak_bg_fill = p.panel;
-    widgets.noninteractive.bg_stroke = Stroke::new(1.0, p.border);
-    widgets.noninteractive.fg_stroke = Stroke::new(1.0, p.text_dim);
-    widgets.noninteractive.corner_radius = radius;
-
-    widgets.inactive.bg_fill = p.surface;
-    widgets.inactive.weak_bg_fill = p.surface;
-    widgets.inactive.bg_stroke = Stroke::new(1.0, p.border);
-    widgets.inactive.fg_stroke = Stroke::new(1.0, p.text);
-    widgets.inactive.corner_radius = radius;
-
-    widgets.hovered.bg_fill = p.hover;
-    widgets.hovered.weak_bg_fill = p.hover;
-    widgets.hovered.bg_stroke = Stroke::new(1.0, p.border);
-    widgets.hovered.fg_stroke = Stroke::new(1.5, p.text);
-    widgets.hovered.corner_radius = radius;
-
-    widgets.active.bg_fill = p.selected;
-    widgets.active.weak_bg_fill = p.selected;
-    widgets.active.bg_stroke = Stroke::new(1.0, p.accent);
-    widgets.active.fg_stroke = Stroke::new(1.5, p.text);
-    widgets.active.corner_radius = radius;
-
-    widgets.open.bg_fill = p.hover;
-    widgets.open.weak_bg_fill = p.hover;
-    widgets.open.bg_stroke = Stroke::new(1.0, p.border);
-    widgets.open.fg_stroke = Stroke::new(1.0, p.text);
-    widgets.open.corner_radius = radius;
-
-    style.visuals = visuals;
-    style.spacing.item_spacing = vec2(8.0, 6.0);
-    style.spacing.button_padding = vec2(10.0, 5.0);
-    style.spacing.menu_margin = egui::Margin::same(8);
-    style.spacing.window_margin = egui::Margin::same(16);
-    style.spacing.interact_size.y = 26.0;
 }
 
 /// Colour of a syntax token, in the scheme in use.
@@ -971,82 +886,60 @@ mod tests {
     #[test]
     fn a_theme_of_the_user_is_installed_like_a_built_in_one() {
         let _turn = alone();
-        let ctx = Context::default();
         set_user_themes(parse_user_themes(EXAMPLE).expect("the example is valid"));
 
-        install(&ctx, SCHEMES.len());
+        apply(SCHEMES.len());
         assert_eq!(current().name, "My Dark Theme");
         assert!(current().dark);
-        assert_eq!(Palette::of_ctx(&ctx).bg, rgb(0x1E_1E_2E));
+        assert_eq!(Palette::current().bg, rgb(0x1E_1E_2E));
         assert_eq!(token_color(Token::Keyword, true), rgb(0xCB_A6_F7));
         assert_eq!(token_color(Token::Plain, true), rgb(0xCD_D6_F4));
-        assert_eq!(ctx.theme(), Theme::Dark);
-        assert_eq!(
-            ctx.style_of(Theme::Dark).visuals.panel_fill,
-            rgb(0x18_18_25)
-        );
 
-        install(&ctx, SCHEMES.len() + 1);
+        apply(SCHEMES.len() + 1);
         assert_eq!(current().name, "My Light Theme");
         assert!(!current().dark);
-        assert_eq!(Palette::of_ctx(&ctx).accent, rgb(0xB4_63_7A));
+        assert_eq!(Palette::current().accent, rgb(0xB4_63_7A));
         assert_eq!(token_color(Token::Comment, false), rgb(0x98_93_A5));
         assert_eq!(
             token_color(Token::Keyword, false),
             SCHEMES[1].token(Token::Keyword)
         );
-        assert_eq!(ctx.theme(), Theme::Light);
-        assert_eq!(
-            ctx.style_of(Theme::Light).visuals.extreme_bg_color,
-            rgb(0xFB_F7_F0)
-        );
 
-        apply(&ctx, 0);
+        apply(0);
         set_user_themes(Vec::new());
     }
 
     #[test]
     fn a_built_in_scheme_is_installed_as_before() {
         let _turn = alone();
-        let ctx = Context::default();
         set_user_themes(parse_user_themes(EXAMPLE).expect("the example is valid"));
         for (index, scheme) in SCHEMES.iter().enumerate() {
-            install(&ctx, index);
+            apply(index);
             assert_eq!(current().name, scheme.name);
-            assert_eq!(Palette::of_ctx(&ctx), scheme.palette);
+            assert_eq!(Palette::current(), scheme.palette);
             assert_eq!(token_color(Token::String, scheme.dark), scheme.tokens[3]);
-            let theme = if scheme.dark {
-                Theme::Dark
-            } else {
-                Theme::Light
-            };
-            assert_eq!(ctx.theme(), theme);
-            assert_eq!(ctx.style_of(theme).visuals.panel_fill, scheme.palette.panel);
         }
         assert_eq!(SCHEMES[3].name, "Monokai");
         assert_eq!(SCHEMES[3].token(Token::Keyword), rgb(0xF9_26_72));
 
-        apply(&ctx, 0);
+        apply(0);
         set_user_themes(Vec::new());
     }
 
     #[test]
     fn an_index_that_names_no_scheme_installs_the_first_one() {
         let _turn = alone();
-        let ctx = Context::default();
-        install(&ctx, 3);
-        install(&ctx, SCHEMES.len());
+        apply(3);
+        apply(SCHEMES.len());
         assert_eq!(current().name, SCHEMES[0].name);
-        assert_eq!(ctx.theme(), Theme::Dark);
     }
 
     #[test]
     fn a_new_list_replaces_the_themes_of_the_user_and_leaves_the_built_in_ones() {
         let _turn = alone();
-        let ctx = Context::default();
         let built_in: Vec<&str> = SCHEMES.iter().map(|scheme| scheme.name).collect();
         set_user_themes(parse_user_themes(EXAMPLE).expect("the example is valid"));
-        install(&ctx, SCHEMES.len());
+        apply(SCHEMES.len());
 
         set_user_themes(vec![theme("'name': 'Third', 'palette': {'bg': '#123456'}")]);
         let names = scheme_names();
@@ -1062,13 +955,13 @@ mod tests {
         }
         // The theme in use was replaced: it stays in use until another is chosen.
         assert_eq!(current().name, "My Dark Theme");
-        assert_eq!(Palette::of_ctx(&ctx).bg, rgb(0x1E_1E_2E));
+        assert_eq!(Palette::current().bg, rgb(0x1E_1E_2E));
 
-        apply(&ctx, SCHEMES.len());
+        apply(SCHEMES.len());
         assert_eq!(current().name, "Third");
-        assert_eq!(Palette::of_ctx(&ctx).bg, MARK);
+        assert_eq!(Palette::current().bg, MARK);
 
-        apply(&ctx, 0);
+        apply(0);
         set_user_themes(Vec::new());
     }
 }

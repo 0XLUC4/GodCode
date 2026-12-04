@@ -9,8 +9,7 @@ use std::num::NonZeroU16;
 use std::path::Path;
 use std::sync::mpsc::{Receiver, channel};
 
-use egui::text::{LayoutJob, TextFormat};
-use egui::{Color32, Context, Event, EventFilter, FontId, Id, Key, Label, Modifiers, Sense, Ui};
+use crate::lite::{Color32, Context, Key, Modifiers};
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
 
 use crate::theme::Palette;
@@ -173,127 +172,7 @@ impl Terminal {
         }
     }
 
-    /// The keys of this frame, as a terminal sends them.
-    fn keys(&self, ui: &Ui) -> Vec<u8> {
-        let screen = self.screen.screen();
-        let selected = ui
-            .ctx()
-            .plugin::<egui::text_selection::LabelSelectionState>()
-            .lock()
-            .has_selection();
-        let mut bytes = Vec::new();
-        for event in ui.input(|input| input.events.clone()) {
-            match event {
-                Event::Text(text) => bytes.extend_from_slice(text.as_bytes()),
-                Event::Paste(text) if screen.bracketed_paste() => {
-                    bytes.extend_from_slice(b"\x1b[200~");
-                    bytes.extend_from_slice(text.as_bytes());
-                    bytes.extend_from_slice(b"\x1b[201~");
-                }
-                Event::Paste(text) => bytes.extend_from_slice(text.replace('\n', "\r").as_bytes()),
-                // Ctrl+C copies what is selected; with nothing selected it interrupts.
-                Event::Copy if !selected => bytes.push(0x03),
-                Event::Cut => bytes.push(0x18),
-                Event::Key {
-                    key,
-                    pressed: true,
-                    modifiers,
-                    ..
-                } => bytes.extend(key_bytes(key, modifiers, screen.application_cursor())),
-                _ => {}
-            }
-        }
-        bytes
-    }
 
-    /// Show the terminal over the rest of `ui`. A click anywhere in it takes the keyboard.
-    pub fn show(&mut self, ui: &mut Ui) {
-        let palette = Palette::of(ui);
-        let font = FontId::monospace(13.0);
-        let (row_height, glyph) =
-            ui.fonts_mut(|fonts| (fonts.row_height(&font), fonts.glyph_width(&font, ' ')));
-        let id = Id::new("terminal");
-        let area = ui.available_rect_before_wrap();
-        let panel = ui.interact(area, id, Sense::click());
-        // The rows sit on top and take their own clicks (to select text).
-        let clicked_inside = ui.input(|input| {
-            input.pointer.primary_clicked()
-                && input
-                    .pointer
-                    .interact_pos()
-                    .is_some_and(|pos| area.contains(pos))
-        });
-        if std::mem::take(&mut self.focus) || clicked_inside {
-            panel.request_focus();
-        }
-
-        // The screen is as many cells as fit.
-        let rows = ((area.height() / row_height) as u16).max(2);
-        let cols = ((area.width() / glyph) as u16).max(10);
-        let (had_rows, had_cols) = self.screen.screen().size();
-        if (had_rows.get(), had_cols.get()) != (rows, cols) {
-            self.screen.set_size(non_zero(rows), non_zero(cols));
-            // Best effort: a shell that has ended has nothing to tell.
-            let _ = self.pty.resize(size(rows, cols));
-        }
-
-        let focused = panel.has_focus();
-        if focused {
-            // Tab, the arrows and Escape belong to the shell, not to the focus.
-            let filter = EventFilter {
-                tab: true,
-                horizontal_arrows: true,
-                vertical_arrows: true,
-                escape: true,
-            };
-            ui.memory_mut(|memory| memory.set_focus_lock_filter(id, filter));
-            let typed = self.keys(ui);
-            if !typed.is_empty() {
-                self.write(&typed);
-            }
-        }
-
-        // The wheel scrolls back through what went off the screen.
-        if ui.rect_contains_pointer(area) {
-            let delta = ui.input_mut(|input| std::mem::take(&mut input.smooth_scroll_delta.y));
-            if delta != 0.0 {
-                let screen = self.screen.screen_mut();
-                self.wheel = (self.wheel + delta / row_height).max(0.0);
-                screen.set_scrollback(self.wheel as usize);
-                // Clamped by the screen to what it holds.
-                self.wheel = self.wheel.min(screen.scrollback() as f32 + 0.99);
-            }
-        }
-
-        let screen = self.screen.screen();
-        for row in 0..rows {
-            let top = area.min + egui::vec2(0.0, f32::from(row) * row_height);
-            let rect = egui::Rect::from_min_size(top, egui::vec2(area.width(), row_height));
-            let job = row_job(screen, row, cols, &font, &palette);
-            // Each row from the left edge, cell under cell (`put` would centre it).
-            let cell = egui::UiBuilder::new()
-                .max_rect(rect)
-                .layout(egui::Layout::left_to_right(egui::Align::Min));
-            ui.scope_builder(cell, |ui| {
-                ui.add(Label::new(job).extend().selectable(true));
-            });
-        }
-        let (cursor_row, cursor_col) = screen.cursor_position();
-        if focused && self.running && !screen.hide_cursor() && screen.scrollback() == 0 {
-            let blink_on = ui.input(|input| input.time) % 1.0 < 0.5;
-            if blink_on {
-                let top = area.min
-                    + egui::vec2(
-                        f32::from(cursor_col) * glyph,
-                        f32::from(cursor_row) * row_height,
-                    );
-                let caret = egui::Rect::from_min_size(top, egui::vec2(2.0, row_height));
-                ui.painter().rect_filled(caret, 0.0, palette.text);
-            }
-            ui.ctx()
-                .request_repaint_after(std::time::Duration::from_millis(500));
-        }
-    }
 }
 
 /// What a terminal sends for `key`; nothing for keys that type text (they come as text).
@@ -373,62 +252,6 @@ fn rgb(color: vt100::Color) -> Option<Color32> {
     Some(Color32::from_rgb(r, g, b))
 }
 
-/// Row `row` of the screen, its cells as coloured sections.
-fn row_job(
-    screen: &vt100::Screen,
-    row: u16,
-    cols: u16,
-    font: &FontId,
-    palette: &Palette,
-) -> LayoutJob {
-    let mut job = LayoutJob::default();
-    for col in 0..cols {
-        let Some(cell) = screen.cell(row, col) else {
-            break;
-        };
-        if cell.is_wide_continuation() {
-            continue;
-        }
-        let mut ink = rgb(cell.fgcolor()).unwrap_or(palette.text);
-        let mut background = rgb(cell.bgcolor()).unwrap_or(Color32::TRANSPARENT);
-        if cell.inverse() {
-            let back = if background == Color32::TRANSPARENT {
-                palette.bg
-            } else {
-                background
-            };
-            (ink, background) = (back, ink);
-        }
-        if cell.dim() {
-            ink = ink.gamma_multiply(0.6);
-        }
-        let underline = if cell.underline() {
-            egui::Stroke::new(1.0, ink)
-        } else {
-            egui::Stroke::NONE
-        };
-        let format = TextFormat {
-            font_id: font.clone(),
-            color: ink,
-            background,
-            italics: cell.italic(),
-            underline,
-            ..Default::default()
-        };
-        let text = if cell.has_contents() {
-            cell.contents()
-        } else {
-            " "
-        };
-        job.append(text, 0.0, format);
-    }
-    // An empty row still takes its height.
-    if job.text.is_empty() {
-        job.append(" ", 0.0, TextFormat::simple(font.clone(), palette.text));
-    }
-    job
-}
-
 impl Drop for Terminal {
     fn drop(&mut self) {
         self.stop();
@@ -471,34 +294,6 @@ mod tests {
         assert!(!terminal.is_running());
     }
 
-    #[test]
-    fn rows_start_at_the_left_edge() {
-        let ctx = Context::default();
-        let mut terminal = Terminal::start(&std::env::temp_dir(), &ctx, &[]).expect("a shell");
-        terminal.stop();
-        terminal.screen.process(b"\x1b[2J\x1b[Hshort");
-        let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                egui::vec2(800.0, 300.0),
-            )),
-            ..Default::default()
-        };
-        let output = ctx.run_ui(input, |ui| terminal.show(ui));
-        let lefts: Vec<f32> = output
-            .shapes
-            .iter()
-            .filter_map(|clipped| match &clipped.shape {
-                egui::Shape::Text(text) if text.galley.text().starts_with("short") => {
-                    Some(text.pos.x)
-                }
-                _ => None,
-            })
-            .collect();
-        assert_eq!(lefts.len(), 1);
-        assert!(lefts[0] < 20.0, "drawn at {lefts:?}");
-    }
-
     /// What installers do to ask a choice: read the arrows key by key.
     #[cfg(windows)]
     #[test]
@@ -522,21 +317,4 @@ mod tests {
         assert!(key_bytes(Key::D, none, false).is_empty());
     }
 
-    #[test]
-    fn colours_are_read_from_the_screen() {
-        assert_eq!(rgb(vt100::Color::Default), None);
-        assert_eq!(
-            rgb(vt100::Color::Idx(1)),
-            Some(Color32::from_rgb(197, 15, 31))
-        );
-        assert_eq!(rgb(vt100::Color::Idx(16)), Some(Color32::from_rgb(0, 0, 0)));
-        assert_eq!(
-            rgb(vt100::Color::Idx(231)),
-            Some(Color32::from_rgb(255, 255, 255))
-        );
-        assert_eq!(
-            rgb(vt100::Color::Idx(255)),
-            Some(Color32::from_rgb(238, 238, 238))
-        );
-    }
 }

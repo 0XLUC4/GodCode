@@ -1,12 +1,11 @@
 //! Size of the main window, kept between sessions in `window.txt` beside the settings.
 //!
-//! The memory of eframe is turned off: it saved the size of a window closed while
-//! minimized, which is nothing, and the app then opened as a tiny square. Here only a window
-//! shown on screen is remembered, and a size too small to use is never brought back.
+//! Only a window shown on screen is remembered: a window closed while minimized has no
+//! size worth keeping, and a size too small to use is never brought back.
 
 use std::sync::Mutex;
 
-use egui::Vec2;
+use crate::lite::{Vec2, vec2};
 
 /// How the window was last seen on screen.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -18,16 +17,8 @@ pub struct Remembered {
 
 static LAST: Mutex<Option<Remembered>> = Mutex::new(None);
 
-/// Note how the window is shown. Call every frame.
-pub fn track(ctx: &egui::Context) {
-    let (minimized, maximized, inner) = ctx.input(|input| {
-        let viewport = input.viewport();
-        (
-            viewport.minimized.unwrap_or(false),
-            viewport.maximized.unwrap_or(false),
-            viewport.inner_rect,
-        )
-    });
+/// Note how the window is shown: its size when not maximized. Call every frame.
+pub fn track(size: Vec2, maximized: bool, minimized: bool) {
     if minimized {
         return;
     }
@@ -36,11 +27,7 @@ pub fn track(ctx: &egui::Context) {
     };
     let before = last.unwrap_or_default();
     // A maximized window fills the screen: keep the size it had before.
-    let size = if maximized {
-        before.size
-    } else {
-        inner.map(|rect| rect.size()).or(before.size)
-    };
+    let size = if maximized { before.size } else { Some(size) };
     *last = Some(Remembered { size, maximized });
 }
 
@@ -79,7 +66,7 @@ fn parse(text: &str, min: Vec2) -> Remembered {
     };
     let usable = |value: f32, least: f32| value.is_finite() && (least..=20_000.0).contains(&value);
     let size = match (width.parse::<f32>(), height.parse::<f32>()) {
-        (Ok(w), Ok(h)) if usable(w, min.x) && usable(h, min.y) => Some(Vec2::new(w, h)),
+        (Ok(w), Ok(h)) if usable(w, min.x) && usable(h, min.y) => Some(vec2(w, h)),
         _ => None,
     };
     Remembered {
@@ -90,8 +77,7 @@ fn parse(text: &str, min: Vec2) -> Remembered {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn file() -> Option<std::path::PathBuf> {
-    let dir = eframe::storage_dir(crate::APP_NAME)?;
-    std::fs::create_dir_all(&dir).ok()?;
+    let dir = crate::storage::dir()?;
     Some(dir.join("window.txt"))
 }
 
@@ -101,9 +87,9 @@ mod tests {
 
     #[test]
     fn a_tiny_or_broken_size_is_not_brought_back() {
-        let min = Vec2::new(760.0, 480.0);
+        let min = vec2(760.0, 480.0);
         let ok = parse("1200 800 0", min);
-        assert_eq!(ok.size, Some(Vec2::new(1200.0, 800.0)));
+        assert_eq!(ok.size, Some(vec2(1200.0, 800.0)));
         assert!(!ok.maximized);
         assert_eq!(parse("64 64 0", min).size, None);
         let maximized = Remembered {

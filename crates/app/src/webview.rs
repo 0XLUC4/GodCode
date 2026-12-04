@@ -1,8 +1,8 @@
 //! A web page shown inside the window: the web view of the system (WebView2 on Windows),
-//! a window of its own laid over a part of ours. What egui draws there is under it, so it
+//! a window of its own laid over a part of ours. What GPUI draws there is under it, so it
 //! is hidden while a menu or a dialog needs the place.
 
-use egui::Rect;
+use crate::lite::Rect;
 
 #[cfg(windows)]
 pub struct Web {
@@ -18,7 +18,7 @@ impl Web {
     /// given a place. `wake` is called when it starts or ends loading a page: there may be
     /// another address to show.
     pub fn open(
-        frame: &eframe::Frame,
+        frame: &gpui_kit::Window,
         url: &str,
         wake: impl Fn() + 'static,
     ) -> Result<Self, String> {
@@ -125,7 +125,7 @@ pub struct Web {
 #[cfg(not(windows))]
 impl Web {
     pub fn open(
-        _frame: &eframe::Frame,
+        _frame: &gpui_kit::Window,
         _url: &str,
         _wake: impl Fn() + 'static,
     ) -> Result<Self, String> {

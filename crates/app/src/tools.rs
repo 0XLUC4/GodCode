@@ -3,10 +3,10 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use egui::Color32;
+use crate::lite::Color32;
 use godcode_core::syntax::Language;
 
-use crate::widgets::icon;
+use crate::icon;
 
 /// A compiler or linter run to find the problems of a file.
 pub struct Checker {
@@ -571,6 +571,11 @@ pub fn format_external(
 }
 
 /// How a file shows in lists.
+/// The colour of the lines added since the last commit, in the margin and the tree.
+pub const ADDED_COLOR: Color32 = Color32::from_rgb(0x58, 0x8C, 0x2C);
+/// The colour of the lines changed since the last commit.
+pub const MODIFIED_COLOR: Color32 = Color32::from_rgb(0x1B, 0x81, 0xA8);
+
 pub struct FileIcon {
     /// Drawn alone when there is no badge, and wherever only text can go.
     pub glyph: &'static str,

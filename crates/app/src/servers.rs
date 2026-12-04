@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
-use egui::Context;
+use crate::lite::Context;
 use godcode_lsp::{Edit, Event, Server};
 
 use crate::field::Hint;
