@@ -20,7 +20,7 @@ use godcode_core::syntax::Language;
 use godcode_core::{Decoded, Indent, LineEnding, complete, edit, format, fuzzy};
 use godcode_lsp::Event as ServerEvent;
 
-use crate::explorer::{self, Action, Explorer};
+use crate::explorer::{self, Explorer};
 use crate::field::Hint;
 use crate::servers::{self, Servers};
 use crate::terminal::Terminal;
@@ -1690,6 +1690,8 @@ pub struct GodApp {
     storage: crate::storage::Storage,
     /// The text fields of the panels and dialogs, each bound to a string here.
     fields: crate::ui::Fields,
+    /// Where the lists of the side bar are scrolled.
+    side_lists: side::Lists,
     /// What GPUI keeps running for the window: key interception, the clock of the polls.
     subscriptions: Vec<gpui_kit::Subscription>,
     clock_task: Option<gpui_kit::Task<()>>,
@@ -2020,6 +2022,7 @@ impl GodApp {
             ctx: ctx.clone(),
             storage: crate::storage::Storage::default(),
             fields: crate::ui::Fields::default(),
+            side_lists: side::Lists::default(),
             subscriptions: Vec::new(),
             clock_task: None,
             updates: crate::updates::Updates::default(),
