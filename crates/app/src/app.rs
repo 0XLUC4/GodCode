@@ -1841,6 +1841,8 @@ pub struct GodApp {
     insight: insight::Insight,
     /// Toolbox, regex lab, coding time, memory.
     power: power::Power,
+    /// What the chat and the page shown inside the window keep between frames.
+    assist: assist::Assist,
     /// The PostgreSQL server being asked questions.
     postgres: Option<Postgres>,
     /// What Git is doing with another computer (a pull, a push, a fetch), and its name.
@@ -2134,6 +2136,7 @@ impl GodApp {
             docker: None,
             insight: insight::Insight::default(),
             power: power::Power::load(get("activity")),
+            assist: assist::Assist::default(),
             postgres: None,
             git_job: None,
             left_out: Default::default(),

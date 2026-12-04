@@ -4,7 +4,8 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::base::input::{InputBaseState, InputModeKind};
+use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::{Theme, ThemeMode};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -372,8 +373,8 @@ pub struct FieldNews {
     pub blurred: bool,
 }
 
-struct Field {
-    state: Entity<InputState>,
+struct Field<S: 'static = InputState> {
+    state: Entity<S>,
     /// The text as it was last made the same on both sides.
     synced: String,
     news: FieldNews,
@@ -385,6 +386,8 @@ struct Field {
 #[derive(Default)]
 pub struct Fields {
     fields: HashMap<Id, Field>,
+    /// The fields of several lines.
+    areas: HashMap<Id, Field<TextareaState>>,
     /// Ids of the fields drawn in this frame: the others are dropped at its end.
     seen: Vec<Id>,
 }
@@ -424,52 +427,120 @@ impl Fields {
                 _events: events,
             }
         });
-        let typed = field.state.read(cx).value().to_string();
-        if typed != field.synced {
-            // Typed by the user since: the view takes it.
-            value.clone_from(&typed);
-            field.synced = typed;
-        } else if *value != field.synced {
-            // Written by the view: the field shows it.
-            let written = value.clone();
-            field
-                .state
-                .update(cx, |state, cx| state.set_value(written.clone(), window, cx));
-            field.synced = written;
-        }
+        sync(field, value, window, cx);
+        field.state.clone()
+    }
+
+    /// [`Self::bind`] for a field of several lines. Enter counts as entered, Shift+Enter
+    /// starts a new line.
+    pub fn bind_area<V: 'static>(
+        &mut self,
+        id: Id,
+        value: &mut String,
+        window: &mut Window,
+        cx: &mut Context<V>,
+        make: impl FnOnce(TextareaState) -> TextareaState,
+        fields_of: fn(&mut V) -> &mut Fields,
+    ) -> Entity<TextareaState> {
+        self.seen.push(id);
+        let field = self.areas.entry(id).or_insert_with(|| {
+            let made = |cx: &mut Context<TextareaState>| {
+                make(TextareaState::new(window, cx)).submit_on_enter(true)
+            };
+            let state = cx.new(made);
+            state.update(cx, |state, cx| state.set_value(value.clone(), window, cx));
+            let events = cx.subscribe_in(&state, window, move |view, _, event, _, cx| {
+                let Some(field) = fields_of(view).areas.get_mut(&id) else {
+                    return;
+                };
+                match event {
+                    InputEvent::PressEnter { shift: false, .. } => field.news.entered = true,
+                    InputEvent::Focus => field.news.focused = true,
+                    InputEvent::Blur => field.news.blurred = true,
+                    InputEvent::PressEnter { .. } | InputEvent::Change => {}
+                }
+                cx.notify();
+            });
+            Field {
+                state,
+                synced: value.clone(),
+                news: FieldNews::default(),
+                _events: events,
+            }
+        });
+        sync(field, value, window, cx);
         field.state.clone()
     }
 
     /// What happened in the field `id` since the last call.
     pub fn news(&mut self, id: Id) -> FieldNews {
-        self.fields
-            .get_mut(&id)
-            .map(|field| std::mem::take(&mut field.news))
-            .unwrap_or_default()
+        let news = match self.fields.get_mut(&id) {
+            Some(field) => &mut field.news,
+            None => match self.areas.get_mut(&id) {
+                Some(area) => &mut area.news,
+                None => return FieldNews::default(),
+            },
+        };
+        std::mem::take(news)
     }
 
     /// Give the keyboard to the field `id`.
     pub fn focus<V>(&self, id: Id, window: &mut Window, cx: &mut Context<V>) {
         if let Some(field) = self.fields.get(&id) {
             field.state.update(cx, |state, cx| state.focus(window, cx));
+        } else if let Some(area) = self.areas.get(&id) {
+            area.state.update(cx, |state, cx| state.focus(window, cx));
         }
     }
 
     /// Whether the field `id` has the keyboard.
     pub fn is_focused(&self, id: Id, window: &Window, cx: &App) -> bool {
-        self.fields
-            .get(&id)
-            .is_some_and(|field| field.state.read(cx).focus_handle(cx).is_focused(window))
+        let handle = match self.fields.get(&id) {
+            Some(field) => field.state.read(cx).focus_handle(cx),
+            None => match self.areas.get(&id) {
+                Some(area) => area.state.read(cx).focus_handle(cx),
+                None => return false,
+            },
+        };
+        handle.is_focused(window)
     }
 
     /// Drop the fields not drawn since the last call: their dialog is closed.
     pub fn end_frame(&mut self) {
         let seen = std::mem::take(&mut self.seen);
         self.fields.retain(|id, _| seen.contains(id));
+        self.areas.retain(|id, _| seen.contains(id));
+    }
+}
+
+/// Make `field` and `value` the same again, whichever side changed since.
+fn sync<M: InputModeKind>(
+    field: &mut Field<InputBaseState<M>>,
+    value: &mut String,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let typed = field.state.read(cx).value().to_string();
+    if typed != field.synced {
+        // Typed by the user since: the view takes it.
+        value.clone_from(&typed);
+        field.synced = typed;
+    } else if *value != field.synced {
+        // Written by the view: the field shows it.
+        let written = value.clone();
+        field
+            .state
+            .update(cx, |state, cx| state.set_value(written.clone(), window, cx));
+        field.synced = written;
     }
 }
 
 /// A single-line field for `state`.
 pub fn input(state: &Entity<InputState>) -> Input {
     Input::new(state)
+}
+
+/// A field of several lines for `state`.
+pub fn textarea(state: &Entity<TextareaState>) -> Textarea {
+    Textarea::new(state)
 }
