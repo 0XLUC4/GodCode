@@ -67,7 +67,7 @@ impl GodApp {
     /// A key pressed anywhere in the window: whether a shortcut took it.
     fn key(&mut self, keystroke: &Keystroke, window: &mut Window, cx: &mut Cx) -> bool {
         let Some(key) = Key::from_gpui(&keystroke.key) else {
-            return false;
+            return self.terminal_key(keystroke, window, cx);
         };
         let modifiers = Modifiers::from_gpui(&keystroke.modifiers);
         let event = Event::Key {
@@ -86,8 +86,10 @@ impl GodApp {
         if taken {
             self.pending.extend(clicked);
             cx.notify();
+            return true;
         }
-        taken
+        // Not a shortcut: the terminal takes every key while it has the keyboard.
+        self.terminal_key(keystroke, window, cx)
     }
 
     /// The window is asked to close: it does once nothing unsaved is left, or the user
