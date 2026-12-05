@@ -66,6 +66,9 @@ impl GodApp {
 
     /// A key pressed anywhere in the window: whether a shortcut took it.
     fn key(&mut self, keystroke: &Keystroke, window: &mut Window, cx: &mut Cx) -> bool {
+        if self.dialog_key(keystroke, window, cx) {
+            return true;
+        }
         // The file tree, holding the keyboard, takes F2, Delete or Ctrl+D before the editor.
         if self.explorer_key(keystroke, window, cx) {
             return true;
@@ -160,7 +163,7 @@ impl GodApp {
         if let Some(at) = ctx.take_repaint() {
             let wait = at.saturating_duration_since(Instant::now());
             if wait.is_zero() {
-                window.request_animation_frame();
+                cx.notify();
             } else {
                 cx.spawn_in(window, async move |this, cx| {
                     cx.background_executor().timer(wait).await;
@@ -252,6 +255,7 @@ impl Render for GodApp {
             );
         }
         self.frame(&ctx);
+        ui::sync_theme_if_changed(window, cx);
         let root = self.layout(window, cx);
         ctx.end();
         self.fields.end_frame();
