@@ -1690,6 +1690,8 @@ pub struct GodApp {
     storage: crate::storage::Storage,
     /// The text fields of the panels and dialogs, each bound to a string here.
     fields: crate::ui::Fields,
+    /// Where the floating windows of the tools stand.
+    floating: windows::Floating,
     /// What GPUI keeps running for the window: key interception, the clock of the polls.
     subscriptions: Vec<gpui_kit::Subscription>,
     clock_task: Option<gpui_kit::Task<()>>,
@@ -2020,6 +2022,7 @@ impl GodApp {
             ctx: ctx.clone(),
             storage: crate::storage::Storage::default(),
             fields: crate::ui::Fields::default(),
+            floating: windows::Floating::default(),
             subscriptions: Vec::new(),
             clock_task: None,
             updates: crate::updates::Updates::default(),

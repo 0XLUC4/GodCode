@@ -4,7 +4,8 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::base::input::{InputBaseState, InputModeKind};
+use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::{Theme, ThemeMode};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -224,6 +225,19 @@ pub fn toggle_button(
 
 /// A button with a label, framed.
 pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
+    button_frame(id).child(label.into())
+}
+
+/// A [`button`] with a glyph before its label.
+pub fn icon_text_button(
+    id: impl Into<ElementId>,
+    glyph: &'static str,
+    label: impl Into<SharedString>,
+) -> Stateful<Div> {
+    button_frame(id).child(icon(glyph)).child(label.into())
+}
+
+fn button_frame(id: impl Into<ElementId>) -> Stateful<Div> {
     let p = pal();
     div()
         .id(id)
@@ -242,7 +256,6 @@ pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> State
         .text_sm()
         .cursor_pointer()
         .hover(move |style| style.bg(p.hover))
-        .child(label.into())
 }
 
 /// The main button of a dialog: filled with the accent.
@@ -372,8 +385,66 @@ pub struct FieldNews {
     pub blurred: bool,
 }
 
+/// The state of a field: one line, or several.
+enum Bound {
+    Line(Entity<InputState>),
+    Area(Entity<TextareaState>),
+}
+
+impl Bound {
+    fn value(&self, cx: &App) -> String {
+        match self {
+            Bound::Line(state) => state.read(cx).value().to_string(),
+            Bound::Area(state) => state.read(cx).value().to_string(),
+        }
+    }
+
+    fn set_value<V>(&self, text: String, window: &mut Window, cx: &mut Context<V>) {
+        match self {
+            Bound::Line(state) => state.update(cx, |state, cx| state.set_value(text, window, cx)),
+            Bound::Area(state) => state.update(cx, |state, cx| state.set_value(text, window, cx)),
+        }
+    }
+
+    fn focus<V>(&self, window: &mut Window, cx: &mut Context<V>) {
+        match self {
+            Bound::Line(state) => state.update(cx, |state, cx| state.focus(window, cx)),
+            Bound::Area(state) => state.update(cx, |state, cx| state.focus(window, cx)),
+        }
+    }
+
+    fn is_focused(&self, window: &Window, cx: &App) -> bool {
+        match self {
+            Bound::Line(state) => state.read(cx).focus_handle(cx).is_focused(window),
+            Bound::Area(state) => state.read(cx).focus_handle(cx).is_focused(window),
+        }
+    }
+}
+
+/// Tell the field `id` of the view what happens in `state`.
+fn watch<V: 'static, M: InputModeKind>(
+    state: &Entity<InputBaseState<M>>,
+    id: Id,
+    window: &mut Window,
+    cx: &mut Context<V>,
+    fields_of: fn(&mut V) -> &mut Fields,
+) -> Subscription {
+    cx.subscribe_in(state, window, move |view, _, event, _, cx| {
+        let Some(field) = fields_of(view).fields.get_mut(&id) else {
+            return;
+        };
+        match event {
+            InputEvent::PressEnter { .. } => field.news.entered = true,
+            InputEvent::Focus => field.news.focused = true,
+            InputEvent::Blur => field.news.blurred = true,
+            InputEvent::Change => {}
+        }
+        cx.notify();
+    })
+}
+
 struct Field {
-    state: Entity<InputState>,
+    state: Bound,
     /// The text as it was last made the same on both sides.
     synced: String,
     news: FieldNews,
@@ -401,22 +472,56 @@ impl Fields {
         make: impl FnOnce(InputState) -> InputState,
         fields_of: fn(&mut V) -> &mut Fields,
     ) -> Entity<InputState> {
-        self.seen.push(id);
-        let field = self.fields.entry(id).or_insert_with(|| {
+        let make = |window: &mut Window, cx: &mut Context<V>| {
             let state = cx.new(|cx| make(InputState::new(window, cx)));
-            state.update(cx, |state, cx| state.set_value(value.clone(), window, cx));
-            let events = cx.subscribe_in(&state, window, move |view, _, event, _, cx| {
-                let Some(field) = fields_of(view).fields.get_mut(&id) else {
-                    return;
-                };
-                match event {
-                    InputEvent::PressEnter { .. } => field.news.entered = true,
-                    InputEvent::Focus => field.news.focused = true,
-                    InputEvent::Blur => field.news.blurred = true,
-                    InputEvent::Change => {}
-                }
-                cx.notify();
-            });
+            let events = watch(&state, id, window, cx, fields_of);
+            (Bound::Line(state), events)
+        };
+        match self.bind_state(id, value, window, cx, make, |bound| matches!(bound, Bound::Line(_))) {
+            Bound::Line(state) => state.clone(),
+            Bound::Area(_) => unreachable!("a field of one line was asked"),
+        }
+    }
+
+    /// As [`Fields::bind`], for a field of several lines.
+    pub fn bind_area<V: 'static>(
+        &mut self,
+        id: Id,
+        value: &mut String,
+        window: &mut Window,
+        cx: &mut Context<V>,
+        make: impl FnOnce(TextareaState) -> TextareaState,
+        fields_of: fn(&mut V) -> &mut Fields,
+    ) -> Entity<TextareaState> {
+        let make = |window: &mut Window, cx: &mut Context<V>| {
+            let state = cx.new(|cx| make(TextareaState::new(window, cx)));
+            let events = watch(&state, id, window, cx, fields_of);
+            (Bound::Area(state), events)
+        };
+        match self.bind_state(id, value, window, cx, make, |bound| matches!(bound, Bound::Area(_))) {
+            Bound::Area(state) => state.clone(),
+            Bound::Line(_) => unreachable!("a field of several lines was asked"),
+        }
+    }
+
+    /// The field `id`, made by `make` the first time (or when it was of the other kind),
+    /// and its text made the same as `value`.
+    fn bind_state<V: 'static>(
+        &mut self,
+        id: Id,
+        value: &mut String,
+        window: &mut Window,
+        cx: &mut Context<V>,
+        make: impl FnOnce(&mut Window, &mut Context<V>) -> (Bound, Subscription),
+        is_kind: fn(&Bound) -> bool,
+    ) -> &Bound {
+        self.seen.push(id);
+        if self.fields.get(&id).is_some_and(|field| !is_kind(&field.state)) {
+            self.fields.remove(&id);
+        }
+        let field = self.fields.entry(id).or_insert_with(|| {
+            let (state, events) = make(window, cx);
+            state.set_value(value.clone(), window, cx);
             Field {
                 state,
                 synced: value.clone(),
@@ -424,7 +529,7 @@ impl Fields {
                 _events: events,
             }
         });
-        let typed = field.state.read(cx).value().to_string();
+        let typed = field.state.value(cx);
         if typed != field.synced {
             // Typed by the user since: the view takes it.
             value.clone_from(&typed);
@@ -432,12 +537,10 @@ impl Fields {
         } else if *value != field.synced {
             // Written by the view: the field shows it.
             let written = value.clone();
-            field
-                .state
-                .update(cx, |state, cx| state.set_value(written.clone(), window, cx));
+            field.state.set_value(written.clone(), window, cx);
             field.synced = written;
         }
-        field.state.clone()
+        &field.state
     }
 
     /// What happened in the field `id` since the last call.
@@ -451,7 +554,7 @@ impl Fields {
     /// Give the keyboard to the field `id`.
     pub fn focus<V>(&self, id: Id, window: &mut Window, cx: &mut Context<V>) {
         if let Some(field) = self.fields.get(&id) {
-            field.state.update(cx, |state, cx| state.focus(window, cx));
+            field.state.focus(window, cx);
         }
     }
 
@@ -459,7 +562,7 @@ impl Fields {
     pub fn is_focused(&self, id: Id, window: &Window, cx: &App) -> bool {
         self.fields
             .get(&id)
-            .is_some_and(|field| field.state.read(cx).focus_handle(cx).is_focused(window))
+            .is_some_and(|field| field.state.is_focused(window, cx))
     }
 
     /// Drop the fields not drawn since the last call: their dialog is closed.
@@ -472,4 +575,9 @@ impl Fields {
 /// A single-line field for `state`.
 pub fn input(state: &Entity<InputState>) -> Input {
     Input::new(state)
+}
+
+/// A field of several lines for `state`.
+pub fn textarea(state: &Entity<TextareaState>) -> Textarea {
+    Textarea::new(state)
 }
