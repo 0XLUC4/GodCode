@@ -18,7 +18,7 @@ use crate::ui::{self, pal};
 pub(super) struct NewProject {
     selected: usize,
     name: String,
-    location: String,
+    pub(super) location: String,
     git: bool,
     setup: bool,
     focus: bool,
@@ -241,12 +241,7 @@ impl GodApp {
         let template = &TEMPLATES[shown.selected];
         let root = Path::new(shown.location.trim()).join(shown.name.trim());
         let browse = cx.listener(|this, _: &ClickEvent, _, cx| {
-            let Some(shown) = &mut this.new_project else {
-                return;
-            };
-            if let Some(folder) = platform::pick_folder(Some(Path::new(&shown.location))) {
-                shown.location = folder.display().to_string();
-            }
+            this.file_ask = Some(super::FileAsk::ProjectLocation);
             cx.notify();
         });
         let toggle = |id: &'static str, label: String, on: bool, set: fn(&mut NewProject, bool)| {

@@ -713,140 +713,167 @@ impl GodApp {
     /// The home screen.
     pub(super) fn welcome(&mut self, _window: &mut Window, cx: &mut Cx) -> AnyElement {
         let p = pal();
-        // The first is filled with the accent, the others outlined with it.
-        let big = |id: &'static str, glyph: &'static str, label: &'static str, filled: bool| {
-            let (fill, hover) = match filled {
-                true => (p.accent, ui::alpha(p.accent, 0.85)),
-                false => (transparent_black(), p.hover),
-            };
+        // As VS Code shows it: a title, what to start with, the recent folders and files,
+        // and the keys worth knowing.
+        let section = |title: &'static str| {
+            div()
+                .mb_2()
+                .text_size(px(15.0))
+                .text_color(p.text)
+                .child(title)
+        };
+        let mut link = |id: &'static str, glyph: &'static str, label: &'static str, cmd: Cmd| {
             div()
                 .id(id)
                 .flex()
                 .items_center()
-                .justify_center()
-                .w(px(160.0))
-                .h(px(44.0))
-                .rounded(px(10.0))
-                .border_1()
-                .border_color(p.accent)
-                .bg(fill)
-                .text_size(px(16.0))
-                .text_color(if filled { p.bg } else { p.text })
+                .gap_2()
+                .h(px(26.0))
+                .px_1()
+                .rounded(px(4.0))
+                .text_size(px(13.0))
+                .text_color(p.accent_text)
                 .cursor_pointer()
-                .hover(move |style| style.bg(hover))
-                .child(ui::with_icon(glyph, label))
+                .hover(move |style| style.bg(p.hover))
+                .child(ui::icon(glyph).text_size(px(16.0)))
+                .child(label)
+                .on_click(GodApp::on_cmd(cmd, cx))
         };
-        let actions = div()
+        let start = div()
             .flex()
-            .justify_center()
-            .gap_2()
-            .child(
-                big("welcome-project", icon::FOLDER_PLUS, "New project…", true)
-                    .on_click(GodApp::on_cmd(Cmd::NewProject, cx)),
-            )
-            .child(
-                big("welcome-folder", icon::FOLDER_OPEN, "Open folder…", false)
-                    .on_click(GodApp::on_cmd(Cmd::OpenFolder, cx)),
-            )
-            .child(
-                big("welcome-file", icon::FILE_CODE, "Open file…", false)
-                    .on_click(GodApp::on_cmd(Cmd::OpenFile, cx)),
-            )
-            .child(
-                big("welcome-new", icon::FILE_PLUS, "New file", false)
-                    .on_click(GodApp::on_cmd(Cmd::NewFile, cx)),
-            );
-        let recent = self.recent.iter().enumerate().map(|(index, path)| {
+            .flex_col()
+            .child(section("Start"))
+            .child(link("welcome-new", icon::FILE_PLUS, "New File…", Cmd::NewFile))
+            .child(link("welcome-file", icon::FILE_CODE, "Open File…", Cmd::OpenFile))
+            .child(link("welcome-folder", icon::FOLDER_OPEN, "Open Folder…", Cmd::OpenFolder))
+            .child(link("welcome-project", icon::FOLDER_PLUS, "New Project…", Cmd::NewProject));
+        let recent = self.recent.iter().take(10).enumerate().map(|(index, path)| {
             let parent = path
                 .parent()
                 .map(|folder| folder.display().to_string())
                 .unwrap_or_default();
-            let name = file_name(path);
-            let lead = if path.extension().is_some() {
-                file_icon(&name)
-            } else {
-                ui::icon_filled(icon::FOLDER_SIMPLE)
-                    .text_size(px(16.0))
-                    .text_color(p.text_dim)
-            };
             let opened = path.clone();
             div()
                 .id(("recent", index))
                 .flex()
                 .items_center()
-                .gap_2()
-                .w_full()
-                .h(px(34.0))
-                .px_2()
-                .rounded(px(6.0))
+                .gap_3()
+                .h(px(24.0))
+                .px_1()
+                .rounded(px(4.0))
+                .text_size(px(13.0))
                 .cursor_pointer()
                 .hover(move |style| style.bg(p.hover))
                 .tooltip(tooltip(path.display().to_string()))
-                .child(lead)
-                .child(div().flex_none().text_size(px(15.0)).child(name))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_xs()
-                        .text_color(p.text_dim)
-                        .flex()
-                        .justify_end()
-                        .child(div().truncate().child(parent)),
-                )
+                .child(div().flex_none().text_color(p.accent_text).child(file_name(path)))
+                .child(div().min_w_0().truncate().text_color(p.text_dim).child(parent))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.open_recent(&opened);
                     cx.notify();
                 }))
         });
-        let column = div()
+        let recent = div()
             .flex()
             .flex_col()
-            .items_center()
-            .w_full()
-            .max_w(px(700.0))
-            .pt(px(48.0))
-            .pb(px(30.0))
-            .when_some(self.logo.clone(), |column, logo| {
-                column.child(img(logo).size(px(112.0)).rounded(px(24.0)))
+            .mt_8()
+            .child(section("Recent"))
+            .when(self.recent.is_empty(), |list| {
+                list.child(
+                    div()
+                        .text_size(px(13.0))
+                        .text_color(p.text_dim)
+                        .child("Folders and files you open will be listed here."),
+                )
             })
+            .children(recent);
+        let key = |label: &'static str, keys: &'static str| {
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap_4()
+                .h(px(26.0))
+                .text_size(px(13.0))
+                .text_color(p.text_dim)
+                .child(label)
+                .child(
+                    div()
+                        .px_1p5()
+                        .rounded(px(3.0))
+                        .border_1()
+                        .border_color(p.border)
+                        .bg(p.surface)
+                        .text_size(px(12.0))
+                        .text_color(p.text)
+                        .child(keys),
+                )
+        };
+        let keys = div()
+            .flex()
+            .flex_col()
+            .child(section("Shortcuts"))
+            .child(key("Show all commands", "Ctrl+Shift+P"))
+            .child(key("Go to file", "Ctrl+P"))
+            .child(key("Find in files", "Ctrl+Shift+F"))
+            .child(key("Open folder", "Ctrl+Alt+O"))
+            .child(key("Toggle terminal", "Ctrl+J"))
+            .child(key("Toggle side bar", "Ctrl+B"))
             .child(
                 div()
-                    .mt(px(10.0))
-                    .text_size(px(40.0))
-                    .font_weight(FontWeight::BOLD)
-                    .child(APP_NAME),
-            )
-            .child(
-                div()
-                    .text_size(px(17.0))
+                    .mt_4()
+                    .text_size(px(12.0))
                     .text_color(p.text_dim)
-                    .child("Edit, run and check code. Local. Pure Rust."),
-            )
-            .child(div().mt(px(24.0)).w_full().child(actions))
-            .child(ui::dim("…or drop a folder or files anywhere on this window").mt_1())
+                    .child("Drop a folder or files on this window to open them."),
+            );
+        let title = div()
+            .flex()
+            .items_center()
+            .gap_4()
+            .when_some(self.logo.clone(), |title, logo| {
+                title.child(img(logo).size(px(56.0)).rounded(px(12.0)))
+            })
             .child(
                 div()
-                    .mt(px(30.0))
-                    .mb_1()
-                    .w_full()
                     .flex()
-                    .justify_center()
-                    .child(ui::heading("RECENT")),
-            )
-            .when(self.recent.is_empty(), |column| {
-                column.child(ui::dim("Folders and files you open will be listed here."))
-            })
-            .child(div().flex().flex_col().w_full().children(recent));
+                    .flex_col()
+                    .child(
+                        div()
+                            .text_size(px(30.0))
+                            .text_color(p.text)
+                            .child(APP_NAME),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(15.0))
+                            .text_color(p.text_dim)
+                            .child("Edit, run and check code. Local. Pure Rust."),
+                    ),
+            );
+        let page = div()
+            .flex()
+            .flex_col()
+            .w_full()
+            .max_w(px(860.0))
+            .child(title)
+            .child(
+                div()
+                    .flex()
+                    .gap(px(64.0))
+                    .mt(px(40.0))
+                    .child(div().flex().flex_col().flex_1().min_w_0().child(start).child(recent))
+                    .child(div().flex_none().w(px(300.0)).child(keys)),
+            );
         div()
             .id("welcome")
             .size_full()
             .overflow_y_scroll()
             .flex()
-            .flex_col()
-            .items_center()
-            .px_4()
-            .child(column)
+            .justify_center()
+            .px(px(48.0))
+            .pt(px(72.0))
+            .pb(px(32.0))
+            .bg(p.bg)
+            .child(page)
             .into_any_element()
     }
 

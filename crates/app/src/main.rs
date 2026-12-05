@@ -33,7 +33,27 @@ use gpui_kit::*;
 pub const APP_NAME: &str = "GodCode";
 const MIN_SIZE: (f32, f32) = (760.0, 480.0);
 
+/// Writes the warnings and errors of GPUI and the other crates to stderr.
+struct StderrLog;
+
+impl log::Log for StderrLog {
+    fn enabled(&self, metadata: &log::Metadata) -> bool {
+        metadata.level() <= log::Level::Warn
+    }
+
+    fn log(&self, record: &log::Record) {
+        if self.enabled(record.metadata()) {
+            eprintln!("[{} {}] {}", record.level(), record.target(), record.args());
+        }
+    }
+
+    fn flush(&self) {}
+}
+
 fn main() {
+    if log::set_logger(&StderrLog).is_ok() {
+        log::set_max_level(log::LevelFilter::Warn);
+    }
     let paths: Vec<std::path::PathBuf> = std::env::args_os().skip(1).map(Into::into).collect();
     let remembered = window::load(lite::vec2(MIN_SIZE.0, MIN_SIZE.1));
     gpui_kit::application()

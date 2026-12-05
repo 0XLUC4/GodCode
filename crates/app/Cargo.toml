@@ -16,9 +16,10 @@ godcode-lsp.workspace = true
 serde_json = "1"
 ureq = "3"
 gpui-kit = "0.9.1"
+# What GPUI warns about (a lost GPU, a failed frame) goes to stderr.
+log = "0.4"
 # Pictures open in a tab; PNG also reads the icons.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "ico"] }
-rfd = "0.17"
 # Deleted files go to the recycle bin instead of being lost.
 trash = "5"
 # Runs the plugins: a WebAssembly interpreter in pure Rust, with nothing lent to what it runs.

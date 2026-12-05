@@ -1192,6 +1192,17 @@ fn squiggle(text: &str, problem: &Problem) -> editor::Squiggle {
 }
 
 /// One open file.
+/// What a system file dialog is asked for. GPUI shows it between frames: a dialog opened
+/// in the middle of one runs its own message loop inside GPUI's and brings it down.
+pub(crate) enum FileAsk {
+    OpenFiles,
+    OpenFolder,
+    /// Where to write the tab of this id, starting in this folder.
+    SaveTab(u64, PathBuf),
+    Font,
+    ProjectLocation,
+}
+
 struct Tab {
     id: u64,
     /// A picture, a video or a sound shown in place of a text.
@@ -1770,6 +1781,8 @@ pub struct GodApp {
     preview_top: Option<f32>,
     /// How the page of the preview is scrolled, and whether the pointer is over it.
     preview_page: preview::Page,
+    /// A system file dialog to show once the frame is drawn.
+    pub(crate) file_ask: Option<FileAsk>,
     /// The line at the top of the editor, as of the last frame.
     top_line: f32,
     /// The whole file shows as a strip right of the editor.
@@ -2093,6 +2106,7 @@ impl GodApp {
             preview_starts: Vec::new(),
             preview_top: None,
             preview_page: preview::Page::default(),
+            file_ask: None,
             top_line: 0.0,
             minimap: get("minimap").is_none_or(|value| value == "1"),
             keys: match get("keys").as_deref() {
@@ -2492,14 +2506,51 @@ impl GodApp {
                     .as_deref()
                     .and_then(Path::parent)
                     .map(Path::to_path_buf)
-                    .or_else(|| self.folder());
-                match platform::pick_save(&tab.name, start.as_deref()) {
-                    Some(path) => path,
-                    None => return false,
-                }
+                    .or_else(|| self.folder())
+                    .or_else(|| std::env::current_dir().ok())
+                    .unwrap_or_default();
+                // Not saved yet: it is once the dialog answers.
+                self.file_ask = Some(FileAsk::SaveTab(tab.id, start));
+                return false;
             }
         };
         self.write_tab(ctx, index, path)
+    }
+
+    /// What the file dialog asked for `ask` answered: the paths chosen, none when cancelled.
+    pub(crate) fn file_answer(&mut self, ask: FileAsk, paths: Vec<PathBuf>) {
+        let ctx = self.ctx.clone();
+        let Some(first) = paths.first().cloned() else {
+            return;
+        };
+        match ask {
+            FileAsk::OpenFiles => {
+                for path in &paths {
+                    self.open_file(&ctx, path);
+                }
+            }
+            FileAsk::OpenFolder => self.open_folder(&ctx, first),
+            FileAsk::SaveTab(id, _) => {
+                if let Some(index) = self.tabs.iter().position(|tab| tab.id == id) {
+                    self.write_tab(&ctx, index, first);
+                }
+            }
+            FileAsk::Font => match std::fs::read(&first) {
+                Ok(bytes) if crate::ui::is_font(&bytes) => {
+                    ctx.send_viewport_cmd(ViewportCommand::CodeFont(Some(bytes)));
+                    self.toasts
+                        .success(format!("Code is drawn with {}", file_name(&first)));
+                    self.font = Some(first);
+                }
+                Ok(_) => self.toasts.error("This file is not a font"),
+                Err(err) => self.toasts.error(format!("Cannot read the font: {err}")),
+            },
+            FileAsk::ProjectLocation => {
+                if let Some(shown) = &mut self.new_project {
+                    shown.location = first.display().to_string();
+                }
+            }
+        }
     }
 
     /// Write tab `index` to `path`, which becomes its file.
@@ -5436,14 +5487,10 @@ impl GodApp {
         match cmd {
             Cmd::NewFile => self.new_file(),
             Cmd::OpenFile => {
-                for path in platform::pick_files(self.folder().as_deref()) {
-                    self.open_file(ctx, &path);
-                }
+                self.file_ask = Some(FileAsk::OpenFiles);
             }
             Cmd::OpenFolder => {
-                if let Some(root) = platform::pick_folder(self.folder().as_deref()) {
-                    self.open_folder(ctx, root);
-                }
+                self.file_ask = Some(FileAsk::OpenFolder);
             }
             Cmd::CloseFolder => self.close_folder(),
             Cmd::Save => {
@@ -5875,20 +5922,7 @@ impl GodApp {
             Cmd::Diff => self.compare_with_commit(ctx),
             Cmd::Blame => self.blame = !self.blame,
             Cmd::Themes => self.themes = Some(self.scheme),
-            Cmd::Font => {
-                if let Some(path) = platform::pick_font() {
-                    match std::fs::read(&path) {
-                        Ok(bytes) if crate::ui::is_font(&bytes) => {
-                            ctx.send_viewport_cmd(ViewportCommand::CodeFont(Some(bytes)));
-                            self.toasts
-                                .success(format!("Code is drawn with {}", file_name(&path)));
-                            self.font = Some(path);
-                        }
-                        Ok(_) => self.toasts.error("This file is not a font"),
-                        Err(err) => self.toasts.error(format!("Cannot read the font: {err}")),
-                    }
-                }
-            }
+            Cmd::Font => self.file_ask = Some(FileAsk::Font),
             Cmd::FontReset => {
                 ctx.send_viewport_cmd(ViewportCommand::CodeFont(None));
                 self.font = None;

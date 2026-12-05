@@ -263,7 +263,49 @@ impl Render for GodApp {
         ctx.end();
         self.fields.end_frame();
         self.apply_commands(window, cx);
+        if let Some(ask) = self.file_ask.take() {
+            self.ask_file(ask, window, cx);
+        }
         root
+    }
+}
+
+impl GodApp {
+    /// Show the system dialog for `ask`; its answer comes back in a later frame.
+    fn ask_file(&mut self, ask: super::FileAsk, window: &mut Window, cx: &mut Cx) {
+        use super::FileAsk;
+        let pick = |files: bool, multiple: bool| PathPromptOptions {
+            files,
+            directories: !files,
+            multiple,
+            prompt: None,
+        };
+        let paths = match &ask {
+            FileAsk::SaveTab(id, start) => {
+                let name = self.tabs.iter().find(|tab| tab.id == *id).map(|tab| tab.name.clone());
+                let answer = cx.prompt_for_new_path(start, name.as_deref());
+                cx.spawn_in(window, async move |this, cx| {
+                    let chosen = answer.await.ok().and_then(Result::ok).flatten();
+                    let _ = this.update(cx, |app, cx| {
+                        app.file_answer(ask, chosen.into_iter().collect());
+                        cx.notify();
+                    });
+                })
+                .detach();
+                return;
+            }
+            FileAsk::OpenFiles => cx.prompt_for_paths(pick(true, true)),
+            FileAsk::Font => cx.prompt_for_paths(pick(true, false)),
+            FileAsk::OpenFolder | FileAsk::ProjectLocation => cx.prompt_for_paths(pick(false, false)),
+        };
+        cx.spawn_in(window, async move |this, cx| {
+            let chosen = paths.await.ok().and_then(Result::ok).flatten();
+            let _ = this.update(cx, |app, cx| {
+                app.file_answer(ask, chosen.unwrap_or_default());
+                cx.notify();
+            });
+        })
+        .detach();
     }
 }
 
