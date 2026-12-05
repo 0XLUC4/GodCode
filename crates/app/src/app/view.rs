@@ -66,6 +66,10 @@ impl GodApp {
 
     /// A key pressed anywhere in the window: whether a shortcut took it.
     fn key(&mut self, keystroke: &Keystroke, window: &mut Window, cx: &mut Cx) -> bool {
+        // The file tree, holding the keyboard, takes F2, Delete or Ctrl+D before the editor.
+        if self.explorer_key(keystroke, window, cx) {
+            return true;
+        }
         let Some(key) = Key::from_gpui(&keystroke.key) else {
             return false;
         };

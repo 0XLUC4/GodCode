@@ -177,6 +177,50 @@ pub fn icon_filled(glyph: &'static str) -> Div {
         .child(SharedString::new_static(glyph))
 }
 
+/// The icon of a file as [`crate::tools::file_icon`] tells it: the logo of its language,
+/// its initials on a square of its colour, or a glyph.
+pub fn file_icon(file: &crate::tools::FileIcon) -> Div {
+    let color = hsla(file.color);
+    let slot = div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .w(px(18.0));
+    if let Some(logo) = file.logo {
+        return slot
+            .font_family(LOGOS)
+            .text_size(px(15.0))
+            .text_color(color)
+            .child(SharedString::from(logo.to_string()));
+    }
+    let Some(label) = file.badge else {
+        return slot.child(
+            icon_filled(file.glyph)
+                .text_size(px(16.0))
+                .text_color(color),
+        );
+    };
+    // Dark ink on a light colour, white on a dark one.
+    let [red, green, blue, _] = file.color.to_array();
+    let light = u32::from(red) * 299 + u32::from(green) * 587 + u32::from(blue) * 114 > 150_000;
+    let ink: Hsla = if light { rgb(0x14161A).into() } else { white() };
+    slot.child(
+        div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .w(px(17.0))
+            .h(px(15.0))
+            .rounded(px(3.0))
+            .bg(color)
+            .font_family(CODE_FONT)
+            .text_size(px(if label.len() > 1 { 9.0 } else { 10.5 }))
+            .text_color(ink)
+            .child(label),
+    )
+}
+
 /// An icon and a label side by side.
 pub fn with_icon(glyph: &'static str, label: impl Into<SharedString>) -> Div {
     div()
