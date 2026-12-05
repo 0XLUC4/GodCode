@@ -344,16 +344,20 @@ pub fn element(
                 .iter()
                 .map(|rect| window.insert_hitbox(bounds_of(*rect), HitboxBehavior::Normal))
                 .collect();
-            (whole, body, hands)
+            (whole, body, hands, moved)
         }
     };
     let paint = {
         let (ctx, handle) = (ctx.clone(), handle.clone());
         move |_: Bounds<Pixels>,
-              (whole, body, hands): (Hitbox, Hitbox, Vec<Hitbox>),
+              (whole, body, hands, moved): (Hitbox, Hitbox, Vec<Hitbox>, bool),
               window: &mut Window,
               cx: &mut App| {
-            paint_layers(&picture, window, cx);
+            // Drawn for another place (a file opened before its pane was ever laid
+            // out): it would flash in the corner of the window. The next frame draws it.
+            if !moved {
+                paint_layers(&picture, window, cx);
+            }
             window.set_cursor_style(CursorStyle::IBeam, &body);
             for hand in &hands {
                 window.set_cursor_style(CursorStyle::PointingHand, hand);

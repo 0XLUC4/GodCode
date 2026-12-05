@@ -33,12 +33,13 @@ use gpui_kit::*;
 pub const APP_NAME: &str = "GodCode";
 const MIN_SIZE: (f32, f32) = (760.0, 480.0);
 
-/// Writes the warnings and errors of GPUI and the other crates to stderr.
+/// Writes what GPUI and the other crates log to stderr: warnings and errors, or more
+/// with `GODCODE_LOG`.
 struct StderrLog;
 
 impl log::Log for StderrLog {
     fn enabled(&self, metadata: &log::Metadata) -> bool {
-        metadata.level() <= log::Level::Warn
+        metadata.level() <= log::max_level()
     }
 
     fn log(&self, record: &log::Record) {
@@ -50,10 +51,33 @@ impl log::Log for StderrLog {
     fn flush(&self) {}
 }
 
-fn main() {
-    if log::set_logger(&StderrLog).is_ok() {
-        log::set_max_level(log::LevelFilter::Warn);
+/// A `GPUI_DISABLE_DIRECT_COMPOSITION` inherited from the terminal of another GPUI app
+/// turns DirectComposition off, and Windows then shows the white window behind each late
+/// frame. `GODCODE_DISABLE_DIRECT_COMPOSITION=1` still turns it off on purpose.
+fn keep_direct_composition() {
+    const GPUI: &str = "GPUI_DISABLE_DIRECT_COMPOSITION";
+    let wanted = std::env::var("GODCODE_DISABLE_DIRECT_COMPOSITION")
+        .is_ok_and(|value| value == "1" || value == "true");
+    // SAFETY: first thing in main, before any other thread is started.
+    unsafe {
+        if wanted {
+            std::env::set_var(GPUI, "1");
+        } else {
+            std::env::remove_var(GPUI);
+        }
     }
+}
+
+fn main() {
+    // GODCODE_LOG=info also tells which GPU draws the window.
+    let level = std::env::var("GODCODE_LOG")
+        .ok()
+        .and_then(|level| level.parse().ok())
+        .unwrap_or(log::LevelFilter::Warn);
+    if log::set_logger(&StderrLog).is_ok() {
+        log::set_max_level(level);
+    }
+    keep_direct_composition();
     let paths: Vec<std::path::PathBuf> = std::env::args_os().skip(1).map(Into::into).collect();
     let remembered = window::load(lite::vec2(MIN_SIZE.0, MIN_SIZE.1));
     gpui_kit::application()
