@@ -2333,7 +2333,7 @@ dependencies = [
 
 [[package]]
 name = "godcode"
-version = "1.6.2"
+version = "1.7.0"
 dependencies = [
  "godcode-core",
  "godcode-lsp",
@@ -2353,7 +2353,7 @@ dependencies = [
 
 [[package]]
 name = "godcode-core"
-version = "1.6.2"
+version = "1.7.0"
 dependencies = [
  "md-5",
  "regex",
@@ -2364,7 +2364,7 @@ dependencies = [
 
 [[package]]
 name = "godcode-lsp"
-version = "1.6.2"
+version = "1.7.0"
 dependencies = [
  "serde_json",
 ]
