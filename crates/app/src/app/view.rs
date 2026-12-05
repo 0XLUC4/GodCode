@@ -85,11 +85,13 @@ impl GodApp {
         };
         let ctx = self.ctx.clone();
         ctx.begin(modifiers, true, window.scale_factor());
+        // What an editor heard since the last frame waits for it, out of the way.
+        let waiting = ctx.input_mut(|input| std::mem::take(&mut input.events));
         ctx.push_event(event.clone());
         let mut clicked = Vec::new();
         self.shortcuts(&ctx, &mut clicked);
         let taken = !ctx.has_event(&event);
-        ctx.input_mut(|input| input.events.clear());
+        ctx.input_mut(|input| input.events = waiting);
         if taken {
             self.pending.extend(clicked);
             cx.notify();
@@ -163,6 +165,7 @@ impl GodApp {
         if let Some(at) = ctx.take_repaint() {
             let wait = at.saturating_duration_since(Instant::now());
             if wait.is_zero() {
+                // Not `request_animation_frame`: this also runs outside of a frame.
                 cx.notify();
             } else {
                 cx.spawn_in(window, async move |this, cx| {
