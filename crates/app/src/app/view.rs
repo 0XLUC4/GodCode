@@ -8,7 +8,6 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use super::{Bottom, Closing, GodApp, Side};
@@ -328,9 +327,9 @@ impl GodApp {
         self.code_overlays(window, cx, &mut overlays);
         self.window_overlays(window, cx, &mut overlays);
         self.assist_overlays(window, cx, &mut overlays);
-        // A menu open anywhere may drop over the player too.
-        let menu_open = window.context_stack().iter().any(|context| context.contains("PopupMenu"));
-        self.place_player(menu_open || !overlays.is_empty(), window);
+        // The keyboard context of the window would tell an open menu, but reading it
+        // during render panics before the first frame: overlays alone hide the player.
+        self.place_player(!overlays.is_empty(), window);
         let dropped = cx.listener(|this, paths: &ExternalPaths, _, cx| {
             this.ctx.drop_files(paths.paths().to_vec());
             cx.notify();

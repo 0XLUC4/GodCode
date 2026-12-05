@@ -24,7 +24,7 @@ use crate::explorer::{self, Explorer};
 use crate::field::Hint;
 use crate::servers::{self, Servers};
 use crate::terminal::Terminal;
-use crate::theme::{self, Palette};
+use crate::theme;
 use crate::toasts::Toasts;
 use crate::icon;
 use crate::{APP_NAME, branding, editor, platform, preview, tools};
