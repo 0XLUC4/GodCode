@@ -1760,6 +1760,8 @@ pub struct GodApp {
     preview_starts: Vec<(f32, f32)>,
     /// The top line of the code the preview last saw: it follows the code when that moves.
     preview_top: Option<f32>,
+    /// How the page of the preview is scrolled, and whether the pointer is over it.
+    preview_page: preview::Page,
     /// The line at the top of the editor, as of the last frame.
     top_line: f32,
     /// The whole file shows as a strip right of the editor.
@@ -2076,6 +2078,7 @@ impl GodApp {
             blocks: (0, Vec::new()),
             preview_starts: Vec::new(),
             preview_top: None,
+            preview_page: preview::Page::default(),
             top_line: 0.0,
             minimap: get("minimap").is_none_or(|value| value == "1"),
             keys: match get("keys").as_deref() {
@@ -7761,10 +7764,8 @@ mod tests {
         tab.select(&ctx, 4..5);
         tab.swap_views(&ctx);
         assert_eq!(tab.selection, 5..5);
-        let kept = egui::TextEdit::load_state(&ctx, tab.editor_id())
-            .and_then(|state| state.cursor.char_range())
-            .map(|range| (range.primary.index.0, range.secondary.index.0));
-        assert_eq!(kept, Some((5, 5)));
+        let kept: Option<crate::field::Caret> = ctx.data(|data| data.get_temp(tab.editor_id()));
+        assert_eq!(kept.map(|caret| (caret.head, caret.anchor)), Some((5, 5)));
         // Nothing changed since: the first comes back as it was left.
         tab.swap_views(&ctx);
         assert_eq!((tab.in_second, tab.selection.clone()), (false, 4..5));
