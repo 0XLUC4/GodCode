@@ -5,8 +5,11 @@
 
 ## Download
 
-Windows: get `GodCode-windows-x64.exe` from the [latest release](https://github.com/0XLUC4/GodCode/releases/latest).
-It is a single file, nothing to install. It is not signed, so Windows SmartScreen may ask before running it.
+From the [latest release](https://github.com/0XLUC4/GodCode/releases/latest):
+
+- Windows: `GodCode-windows-x64.exe`, a single file, nothing to install. It is not signed, so Windows SmartScreen may ask before running it.
+- macOS: `GodCode-macos-universal.zip`, for Apple silicon and Intel. It is not notarized: the first time, right-click the app and choose Open.
+- Linux: `GodCode-linux-x64.tar.gz`, the program with a `.desktop` file and its icon.
 
 ## What it does
 
