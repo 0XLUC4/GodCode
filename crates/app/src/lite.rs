@@ -90,7 +90,8 @@ impl Color32 {
 
 /// A channel multiplied by the opacity `a`, back as it was.
 const fn unmultiply(channel: u8, a: u8) -> u8 {
-    let value = channel as u32 * 255 / a as u32;
+    // Rounded: 0x40 at half opacity reads back as 0x80, not 0x7F.
+    let value = (channel as u32 * 255 + a as u32 / 2) / a as u32;
     if value > 255 { 255 } else { value as u8 }
 }
 

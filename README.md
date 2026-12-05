@@ -100,7 +100,7 @@ New versions come through the Updates button: it downloads one and restarts on i
 
 | | GodCode | VS Code | Zed |
 |---|:---:|:---:|:---:|
-| Written in | Rust (egui) | TypeScript (Electron) | Rust (GPUI) |
+| Written in | Rust (GPUI) | TypeScript (Electron) | Rust (GPUI) |
 | What you download | one 20 MB `.exe`, nothing to install | an installer | an installer |
 | Account | never | for sync and Copilot | for collaboration and AI |
 
@@ -129,7 +129,7 @@ cargo test --workspace
 |-------|------|
 | `crates/core` (`godcode-core`) | Logic with no interface: syntax, completion, editing, Vim, Git parsing, SQLite reader, merge, secrets, ports, mock API |
 | `crates/lsp` (`godcode-lsp`) | Language server and debug adapter clients |
-| `crates/app` (`godcode`) | The `egui`/`eframe` desktop app |
+| `crates/app` (`godcode`) | The GPUI desktop app |
 
 Two dependencies go beyond pure Rust code of our own: `wry` for the embedded web preview (the system web view,
 Windows only) and `wasmi` to run plugins.
