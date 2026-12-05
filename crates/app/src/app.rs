@@ -1718,6 +1718,8 @@ pub struct GodApp {
     sidebar: bool,
     bottom: Option<Bottom>,
     terminal: Option<Terminal>,
+    /// The height of the bottom panel, and where its outputs are scrolled.
+    bottom_view: bottom::Panel,
     find: Find,
     search: Search,
     /// Files of the folder, relative, for "go to file".
@@ -2055,6 +2057,7 @@ impl GodApp {
             sidebar: get("sidebar").is_none_or(|value| value == "1"),
             bottom: None,
             terminal: None,
+            bottom_view: bottom::Panel::default(),
             find: Find::default(),
             search: Search::default(),
             index: Vec::new(),
