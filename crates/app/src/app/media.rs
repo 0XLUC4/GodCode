@@ -146,8 +146,7 @@ impl GodApp {
                 }
                 return view.child(hear_presses(&self.ctx, app)).into_any_element();
             }
-            let play = ui::button("play-media", "")
-                .child(ui::with_icon(icon::PLAY, format!("Play {}", file_name(&path))))
+            let play = ui::icon_text_button("play-media", icon::PLAY, format!("Play {}", file_name(&path)))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, _| {
                     if let Err(err) = tools::open_in_browser(&path.display().to_string()) {
                         this.toasts.error(err);
@@ -260,8 +259,9 @@ impl GodApp {
         }
     }
 
-    /// Lay the player over the place its tab was given this frame, or let it go.
-    pub(super) fn place_player(&mut self, window: &Window) {
+    /// Lay the player over the place its tab was given this frame, or let it go. It is a
+    /// window of its own, over what GPUI draws: it hides while it would be `covered`.
+    pub(super) fn place_player(&mut self, covered: bool, window: &Window) {
         let Some((path, rect)) = self.player_place.take() else {
             // Nothing playing hides: a video left behind would go on being heard.
             self.player = None;
@@ -280,12 +280,6 @@ impl GodApp {
                 }
             }
         }
-        // It is a window of its own, over what GPUI draws: it hides under dialogs.
-        let covered = self.quick.is_some()
-            || self.prompt.is_some()
-            || self.closing.is_some()
-            || self.fixes.is_some()
-            || self.documentation.is_some();
         let pressed = self.ctx.input(|input| input.pointer.any_pressed());
         if let Some((_, web)) = &mut self.player {
             if pressed {

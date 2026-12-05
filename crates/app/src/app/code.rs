@@ -7,7 +7,7 @@ use gpui_kit::*;
 use super::view::Cx;
 use super::{Asked, Cmd, GodApp, Keys, hash_of};
 use crate::field::Hint;
-use crate::lite::{self, Id, Key, Pos2, Rect};
+use crate::lite::{self, Id, Pos2, Rect};
 use crate::ui::{self, pal};
 use crate::{editor, icon, preview, servers};
 use godcode_core::markdown;
@@ -22,8 +22,6 @@ const UNPLACED: Rect = Rect {
 impl GodApp {
     /// The editor on the left, or alone.
     pub(super) fn editor_area(&mut self, window: &mut Window, cx: &mut Cx) -> AnyElement {
-        // The keys of the quick fixes are theirs before the editor would move its caret.
-        self.fixes_keys();
         let area = div().flex().flex_col().flex_1().min_w_0().min_h_0();
         let Some(index) = self.tabs.iter().position(|tab| tab.id == self.left) else {
             let p = pal();
@@ -492,7 +490,7 @@ impl GodApp {
     /// The dialogs and windows of this part that are open, over everything else.
     pub(super) fn code_overlays(
         &mut self,
-        window: &mut Window,
+        _window: &mut Window,
         cx: &mut Cx,
         out: &mut Vec<AnyElement>,
     ) {
@@ -500,7 +498,6 @@ impl GodApp {
         out.extend(self.tip_window(cx));
         out.extend(self.fixes_dialog(cx));
         out.extend(self.signature_window(cx));
-        self.place_player(window);
     }
 
     /// The call being written: its parameters, the one at the caret underlined, over it.
@@ -563,9 +560,6 @@ impl GodApp {
 
     /// The documentation the language server answered, in a window of its own.
     fn documentation_window(&mut self, cx: &mut Cx) -> Option<AnyElement> {
-        if self.ctx.input(|input| input.key_pressed(Key::Escape)) {
-            self.documentation = None;
-        }
         let blocks = self.documentation.as_ref()?;
         let close = cx.listener(|this, _, _, cx| {
             this.documentation = None;
@@ -603,28 +597,35 @@ impl GodApp {
         )
     }
 
-    /// Up, Down, Enter and Escape choose among the quick fixes while they are open.
-    fn fixes_keys(&mut self) {
-        let Some((actions, selected)) = &mut self.fixes else {
-            return;
-        };
-        let none = lite::Modifiers::NONE;
-        let (up, down, enter, escape) = self.ctx.input_mut(|input| {
-            (
-                input.consume_key(none, Key::ArrowUp),
-                input.consume_key(none, Key::ArrowDown),
-                input.consume_key(none, Key::Enter),
-                input.consume_key(none, Key::Escape),
-            )
-        });
-        *selected = (*selected + usize::from(down)).min(actions.len().saturating_sub(1));
-        *selected = selected.saturating_sub(usize::from(up));
-        let chosen = *selected;
-        if escape {
-            self.fixes = None;
-        } else if enter {
-            self.carry_out_fix(chosen);
+    /// Up, Down, Enter and Escape choose among the quick fixes while they are open, and
+    /// Escape closes the documentation, wherever the keyboard is: whether a key was taken.
+    pub(super) fn popup_key(&mut self, keystroke: &Keystroke, cx: &mut Cx) -> bool {
+        if keystroke.modifiers.modified() {
+            return false;
         }
+        let key = keystroke.key.as_str();
+        let taken = if let Some((actions, selected)) = &mut self.fixes {
+            match key {
+                "up" => *selected = selected.saturating_sub(1),
+                "down" => *selected = (*selected + 1).min(actions.len().saturating_sub(1)),
+                "enter" => {
+                    let chosen = *selected;
+                    self.carry_out_fix(chosen);
+                }
+                "escape" => self.fixes = None,
+                _ => return false,
+            }
+            true
+        } else if self.documentation.is_some() && key == "escape" {
+            self.documentation = None;
+            true
+        } else {
+            false
+        };
+        if taken {
+            cx.notify();
+        }
+        taken
     }
 
     /// Make the quick fix `index`, and let the server do the rest of it.

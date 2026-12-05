@@ -21,6 +21,10 @@ const BODY: f32 = 14.5;
 const NEST: f32 = 20.0;
 /// The font of the text around the page.
 const TEXT_FONT: &str = ".SystemUIFont";
+/// Code within a line, against the text around it.
+const INLINE_CODE: f32 = 0.93;
+/// Space above the first block of the page.
+const TOP_PAD: f32 = 16.0;
 
 /// What the page keeps from one frame to the next: how far it is scrolled, where its
 /// blocks were drawn, and whether the user is scrolling it.
@@ -57,11 +61,12 @@ impl Page {
         (view, view + f32::from(self.scroll.max_offset().y))
     }
 
-    /// Where the block `index` starts below the top of the page, as last drawn.
+    /// Where the block `index` starts below the top of the page, as last drawn: where the
+    /// page is scrolled to for the block to show just under the space above the first one.
     pub fn top_of(&self, index: usize) -> Option<f32> {
         let block = self.scroll.bounds_for_item(index)?;
         let page = self.scroll.bounds();
-        Some(f32::from(block.origin.y - page.origin.y) + self.top())
+        Some(f32::from(block.origin.y - page.origin.y) + self.top() - TOP_PAD)
     }
 }
 
@@ -122,6 +127,27 @@ fn styled(spans: &[Span], ink: Ink, code: &SharedString) -> StyledText {
     StyledText::new(text).with_runs(runs)
 }
 
+/// `spans` as a block of text that wraps. A text has a single size, and code is drawn
+/// smaller than the words around it: a line holding code is then laid word by word.
+fn wrapped(spans: &[Span], ink: Ink, code: &SharedString) -> Div {
+    let block = div().text_size(px(ink.size));
+    if !spans.iter().any(|span| span.code) {
+        return block.child(styled(spans, ink, code));
+    }
+    let words = spans.iter().flat_map(|span| {
+        span.text.split_inclusive(' ').map(|word| Span {
+            text: word.to_owned(),
+            ..span.clone()
+        })
+    });
+    let words = words.map(|word| {
+        div()
+            .when(word.code, |shown| shown.text_size(px(ink.size * INLINE_CODE)))
+            .child(styled(std::slice::from_ref(&word), ink, code))
+    });
+    block.flex().flex_wrap().items_baseline().children(words)
+}
+
 /// `text` coloured as the editor colours `language`, a tab as four spaces.
 fn code(text: &str, language: &Language, dark: bool, code: &SharedString) -> StyledText {
     let mut written = String::with_capacity(text.len());
@@ -153,7 +179,7 @@ pub fn page(blocks: &[Placed], zoom: f32, page: &Page, app: EntityId, cx: &App) 
         .overflow_y_scroll()
         .track_scroll(&page.scroll)
         .px(px(24.0))
-        .py(px(16.0))
+        .py(px(TOP_PAD))
         .on_hover(move |over, _, _| hovered.set(*over))
         .on_scroll(move |_, _, cx| {
             wheeled.set(true);
@@ -182,11 +208,7 @@ fn blocks_of(blocks: &[Placed], zoom: f32, compact: bool, cx: &App) -> Vec<AnyEl
         strong: p.text,
         code_fill: p.surface,
     };
-    let text_of = |text: &str, ink: Ink| {
-        div()
-            .text_size(px(ink.size))
-            .child(styled(&markdown::inline(text), ink, &mono))
-    };
+    let text_of = |text: &str, ink: Ink| wrapped(&markdown::inline(text), ink, &mono);
     let mut shown = Vec::with_capacity(blocks.len());
     for (index, (line, block)) in blocks.iter().enumerate() {
         let after = ink.size * 0.7;
@@ -207,8 +229,7 @@ fn blocks_of(blocks: &[Placed], zoom: f32, compact: bool, cx: &App) -> Vec<AnyEl
                         heading.border_b_1().border_color(p.border)
                     })
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_size(px(size))
-                    .child(styled(&spans, title, &mono))
+                    .child(wrapped(&spans, title, &mono))
             }
             Block::Paragraph(text) => text_of(text, ink).mb(px(after)),
             Block::Item {
@@ -326,7 +347,8 @@ fn blocks_of(blocks: &[Placed], zoom: f32, compact: bool, cx: &App) -> Vec<AnyEl
                 div()
                     .mb(px(after))
                     .grid()
-                    .grid_cols(u16::try_from(columns).unwrap_or(u16::MAX))
+                    // Each column as wide as its widest cell, narrower only to fit the page.
+                    .grid_cols_max_content(u16::try_from(columns).unwrap_or(u16::MAX))
                     .overflow_hidden()
                     .children(cells)
             }

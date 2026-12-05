@@ -39,8 +39,12 @@ const GUTTER_PAD: f32 = 14.0;
 /// Completions shown at once; the list slides to keep the chosen one in view.
 const POPUP_ROWS: usize = 8;
 const POPUP_ROW: Vec2 = vec2(400.0, 22.0);
+/// The font size of the code the list is drawn for at its own sizes: it grows with the code.
+const POPUP_FONT: f32 = 14.0;
 /// What the frame of the list adds around its rows, on each side.
 const POPUP_EDGE: f32 = 5.0;
+/// Seconds the pointer rests on a problem, or on lines an agent took out, before it is told.
+const TIP_DELAY: f64 = 0.5;
 pub const ERROR_COLOR: Color32 = Color32::from_rgb(0xF1, 0x4C, 0x4C);
 pub const WARNING_COLOR: Color32 = Color32::from_rgb(0xCC, 0xA7, 0x00);
 /// Columns a tab takes when lines are measured for the indent guides.
@@ -177,6 +181,8 @@ pub struct View {
     /// The lines pinned above the code at the last frame, each with the line a click on
     /// it scrolls to.
     pinned: Vec<(Rect, f32)>,
+    /// What the tip under the pointer says, and since when it is there.
+    tip_since: Option<(Vec<String>, f64)>,
     /// What gives the editor the keyboard in the window, once it showed there.
     handle: Option<gpui_kit::FocusHandle>,
 }
@@ -427,6 +433,8 @@ pub struct List {
     pub at: Pos2,
     pub size: Vec2,
     pub rows: Vec<ListRow>,
+    /// How much bigger than its own sizes it is drawn, the code being bigger.
+    pub scale: f32,
 }
 
 pub struct ListRow {
@@ -1684,11 +1692,36 @@ fn popup_pos(caret: Rect, size: Vec2, screen: Rect) -> Pos2 {
     pos2(caret.min.x.min(screen.max.x - size.x).max(screen.min.x), y)
 }
 
-/// The completion list of `popup` as it is drawn by the `caret`, a rectangle on screen.
-fn list_of(popup: &Popup, caret: Rect, screen: Rect) -> List {
+/// `tip` once the pointer rested on it long enough; `since` keeps what it said and when
+/// it came, and a repaint is asked for when it is due.
+fn rested(tip: Option<Tip>, since: &mut Option<(Vec<String>, f64)>, ctx: &Context) -> Option<Tip> {
+    let Some(tip) = tip else {
+        *since = None;
+        return None;
+    };
+    let now = ctx.now();
+    let came = match since {
+        Some((lines, came)) if *lines == tip.lines => *came,
+        _ => {
+            *since = Some((tip.lines.clone(), now));
+            now
+        }
+    };
+    let left = came + TIP_DELAY - now;
+    if left > 0.0 {
+        ctx.request_repaint_after(std::time::Duration::from_secs_f64(left));
+        return None;
+    }
+    Some(tip)
+}
+
+/// The completion list of `popup` as it is drawn by the `caret`, a rectangle on screen,
+/// for code of `font_size`.
+fn list_of(popup: &Popup, caret: Rect, screen: Rect, font_size: f32) -> List {
+    let scale = font_size / POPUP_FONT;
     let first = popup.selected.saturating_sub(POPUP_ROWS - 1);
     let rows = popup.items.len().min(POPUP_ROWS) as f32;
-    let size = vec2(POPUP_ROW.x, POPUP_ROW.y * rows) + Vec2::splat(2.0 * POPUP_EDGE);
+    let size = vec2(POPUP_ROW.x, POPUP_ROW.y * rows) * scale + Vec2::splat(2.0 * POPUP_EDGE);
     let shown = popup.items.iter().enumerate().skip(first).take(POPUP_ROWS);
     let rows = shown.map(|(index, item)| {
         // What a snippet writes, when it is more than its name.
@@ -1713,6 +1746,7 @@ fn list_of(popup: &Popup, caret: Rect, screen: Rect) -> List {
         at: popup_pos(caret, size, screen),
         size,
         rows: rows.collect(),
+        scale,
     }
 }
 
@@ -2338,6 +2372,7 @@ pub fn show(
             });
         }
     }
+    let tip = rested(tip, &mut view.tip_since, ctx);
     // The keyboard is here as far as the app goes, whether or not the window has it.
     let focused = ctx.memory(|memory| memory.has_focus(id));
 
@@ -2391,7 +2426,7 @@ pub fn show(
     let list = match (&view.completion, caret_screen) {
         (Some(popup), Some(foot)) => {
             let caret = Rect::from_min_max(foot - vec2(0.0, row_height), foot);
-            Some(list_of(popup, caret, frame.screen))
+            Some(list_of(popup, caret, frame.screen, config.font_size))
         }
         _ => None,
     };

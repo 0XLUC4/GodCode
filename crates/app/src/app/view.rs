@@ -66,7 +66,7 @@ impl GodApp {
 
     /// A key pressed anywhere in the window: whether a shortcut took it.
     fn key(&mut self, keystroke: &Keystroke, window: &mut Window, cx: &mut Cx) -> bool {
-        if self.dialog_key(keystroke, window, cx) {
+        if self.dialog_key(keystroke, window, cx) || self.popup_key(keystroke, cx) {
             return true;
         }
         // The file tree, holding the keyboard, takes F2, Delete or Ctrl+D before the editor.
@@ -328,6 +328,9 @@ impl GodApp {
         self.code_overlays(window, cx, &mut overlays);
         self.window_overlays(window, cx, &mut overlays);
         self.assist_overlays(window, cx, &mut overlays);
+        // A menu open anywhere may drop over the player too.
+        let menu_open = window.context_stack().iter().any(|context| context.contains("PopupMenu"));
+        self.place_player(menu_open || !overlays.is_empty(), window);
         let dropped = cx.listener(|this, paths: &ExternalPaths, _, cx| {
             this.ctx.drop_files(paths.paths().to_vec());
             cx.notify();

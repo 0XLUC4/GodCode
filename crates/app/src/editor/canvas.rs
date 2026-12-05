@@ -517,6 +517,7 @@ fn listen(
 pub fn list(list: List, view: &View, app: EntityId, cx: &App) -> AnyElement {
     let p = pal();
     let code = ui::code_font(cx);
+    let scale = list.scale;
     let rows = list.rows.into_iter().map(|row| {
         let inbox = Rc::clone(&view.inbox);
         let index = row.index;
@@ -537,7 +538,7 @@ pub fn list(list: List, view: &View, app: EntityId, cx: &App) -> AnyElement {
             .flex_none()
             .items_center()
             .gap_3()
-            .h(px(super::POPUP_ROW.y))
+            .h(px(super::POPUP_ROW.y * scale))
             .px_2()
             .rounded(px(4.0))
             .when(row.selected, |row| row.bg(p.selected))
@@ -552,7 +553,7 @@ pub fn list(list: List, view: &View, app: EntityId, cx: &App) -> AnyElement {
                 div()
                     .flex_none()
                     .font_family(code.clone())
-                    .text_size(px(13.0))
+                    .text_size(px(13.0 * scale))
                     .text_color(p.text)
                     .child(label),
             )
@@ -563,14 +564,14 @@ pub fn list(list: List, view: &View, app: EntityId, cx: &App) -> AnyElement {
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .font_family(code.clone())
-                    .text_size(px(11.5))
+                    .text_size(px(11.5 * scale))
                     .text_color(p.text_dim)
                     .child(row.written),
             )
             .child(
                 div()
                     .flex_none()
-                    .text_size(px(11.0))
+                    .text_size(px(11.0 * scale))
                     .text_color(p.text_dim)
                     .child(row.source),
             )
