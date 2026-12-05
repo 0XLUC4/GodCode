@@ -648,13 +648,13 @@ impl GodApp {
             session.inspect(frame.id);
         }
         if let Some(path) = frame.path {
-            self.go_to_line(&path, frame.line);
+            self.open_at_line(&path, frame.line);
             self.debug_at = Some((path, frame.line));
         }
     }
 
     /// Open `path` with the caret at the start of `line` (from 0).
-    fn go_to_line(&mut self, path: &std::path::Path, line: usize) {
+    fn open_at_line(&mut self, path: &std::path::Path, line: usize) {
         let ctx = self.ctx.clone();
         if self.open_file(&ctx, path)
             && let Some(tab) = self.tabs.get_mut(self.active)
@@ -798,7 +798,7 @@ impl GodApp {
                     })
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         if let Some(root) = this.folder() {
-                            this.go_to_line(&root.join(&file), line);
+                            this.open_at_line(&root.join(&file), line);
                         }
                         cx.notify();
                     }));
