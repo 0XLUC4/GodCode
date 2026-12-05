@@ -1710,7 +1710,6 @@ pub struct GodApp {
     clock_task: Option<gpui_kit::Task<()>>,
     /// What the menus, tabs and dialogs keep for GPUI alone.
     chrome: chrome::Chrome,
-    updates: crate::updates::Updates,
     tabs: Vec<Tab>,
     active: usize,
     next_id: u64,
@@ -2050,7 +2049,6 @@ impl GodApp {
             subscriptions: Vec::new(),
             clock_task: None,
             chrome: chrome::Chrome::default(),
-            updates: crate::updates::Updates::default(),
             tabs: Vec::new(),
             active: 0,
             next_id: 0,
@@ -2255,7 +2253,6 @@ impl GodApp {
             test_scan: None,
             branch_action: Cmd::Branches,
         };
-        app.updates.start(&ctx);
         if paths.is_empty() {
             // Nothing was asked for: back to where the last session was left.
             let folder = get("session_folder").map(PathBuf::from);
@@ -2885,8 +2882,12 @@ impl GodApp {
             self.index = index;
             self.indexing = None;
         }
-        if let Some(terminal) = &mut self.terminal {
-            terminal.poll();
+        // `exit` closes the terminal, as in VS Code.
+        if self.terminal.as_mut().is_some_and(Terminal::poll) {
+            self.terminal = None;
+            if self.bottom == Some(Bottom::Terminal) {
+                self.bottom = None;
+            }
         }
         if let Some(receiver) = &self.repo_incoming
             && let Ok(repo) = receiver.try_recv()
@@ -6598,8 +6599,6 @@ impl GodApp {
         if requested && !self.quit && self.tabs.iter().any(|tab| tab.dirty) {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             self.closing = Some(Closing::Window);
-        } else if requested {
-            self.updates.relaunch();
         }
     }
 

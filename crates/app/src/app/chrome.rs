@@ -45,7 +45,6 @@ enum Dialog {
     Quick,
     Shortcuts,
     List(List),
-    Updates,
 }
 
 /// The lists to pick from.
@@ -179,13 +178,11 @@ impl GodApp {
         } else {
             (icon::MOON, "Dark mode")
         };
-        let ctx = self.ctx.clone();
         tools = tools
             .children(self.small_buttons(&run, cx))
             .child(rule())
             .children(self.small_buttons(&find, cx))
             .child(rule())
-            .child(self.updates.button(&ctx))
             .child(
                 ui::icon_button("theme", glyph, tip)
                     .on_click(GodApp::on_cmd(Cmd::ToggleTheme, cx)),
@@ -897,7 +894,6 @@ impl GodApp {
         cx: &mut Cx,
         out: &mut Vec<AnyElement>,
     ) {
-        self.close_for_update();
         let mut dialogs = vec![
             self.closing_dialog(window, cx),
             self.prompt_dialog(window, cx),
@@ -910,7 +906,6 @@ impl GodApp {
             }
         }
         let ctx = self.ctx.clone();
-        dialogs.push(self.updates.render(&ctx));
         let app = cx.entity().downgrade();
         let toasts = self.toasts.render(&ctx, |index| {
             let app = app.clone();
@@ -938,9 +933,7 @@ impl GodApp {
             List::Log => self.log.is_some(),
             List::Plugins => self.plugin_pick.is_some(),
         });
-        if self.updates.is_open() {
-            Some(Dialog::Updates)
-        } else if let Some(list) = list {
+        if let Some(list) = list {
             Some(Dialog::List(list))
         } else if self.shortcuts {
             Some(Dialog::Shortcuts)
@@ -1005,7 +998,6 @@ impl GodApp {
             Dialog::Quick => self.quick = None,
             Dialog::Shortcuts => self.shortcuts = false,
             Dialog::List(list) => self.answer_list(list, None),
-            Dialog::Updates => self.updates.close(),
         }
     }
 
@@ -1106,25 +1098,9 @@ impl GodApp {
                     .collect();
                 if !save || dirty.into_iter().all(|index| self.save_tab(&ctx, index, false)) {
                     self.quit = true;
-                    // An update waiting for the app to close starts now.
-                    self.updates.relaunch();
                     ctx.send_viewport_cmd(ViewportCommand::Close);
                 }
             }
-        }
-    }
-
-    /// The new version is in place: the app closes to restart in it, once nothing unsaved
-    /// is left.
-    fn close_for_update(&mut self) {
-        if !self.updates.take_close_now() {
-            return;
-        }
-        if !self.quit && self.tabs.iter().any(|tab| tab.dirty) {
-            self.closing = Some(Closing::Window);
-        } else {
-            self.updates.relaunch();
-            self.ctx.send_viewport_cmd(ViewportCommand::Close);
         }
     }
 

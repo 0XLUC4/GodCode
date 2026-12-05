@@ -23,7 +23,6 @@ mod theme;
 mod toasts;
 mod tools;
 mod ui;
-mod updates;
 mod websocket;
 mod webview;
 mod window;

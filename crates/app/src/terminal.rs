@@ -53,16 +53,38 @@ pub struct Terminal {
 }
 
 fn shell() -> CommandBuilder {
-    if cfg!(windows) {
+    let mut command = if cfg!(windows) {
         let mut command = CommandBuilder::new("powershell.exe");
         command.arg("-NoLogo");
         command
     } else {
-        let mut command = CommandBuilder::new_default_prog();
-        command.env("TERM", "xterm-256color");
-        command
+        CommandBuilder::new_default_prog()
+    };
+    // Programs choose their colours from these: without them some print none at all.
+    command.env("TERM", "xterm-256color");
+    command.env("COLORTERM", "truecolor");
+    command.env("TERM_PROGRAM", crate::APP_NAME);
+    // GodCode started from a Claude Code session would pass its marks on: Claude Code
+    // run in this terminal would then take itself for a child and keep no transcript.
+    for mark in CLAUDE_SESSION_MARKS {
+        command.env_remove(mark);
     }
+    command
 }
+
+const CLAUDE_SESSION_MARKS: [&str; 11] = [
+    "CLAUDECODE",
+    "CLAUDE_PID",
+    "CLAUDE_EFFORT",
+    "CLAUDE_CODE_ENTRYPOINT",
+    "CLAUDE_CODE_EXECPATH",
+    "CLAUDE_CODE_SESSION_ID",
+    "CLAUDE_CODE_SESSION_ATTENDED",
+    "CLAUDE_CODE_CHILD_SESSION",
+    "CLAUDE_CODE_CHILD_NOTES_DIR",
+    "CLAUDE_CODE_MESSAGING_SOCKET",
+    "CLAUDE_CODE_MESSAGING_TOKEN",
+];
 
 fn pty_size(rows: u16, cols: u16) -> PtySize {
     PtySize {
@@ -220,8 +242,9 @@ impl Terminal {
         self.running = false;
     }
 
-    /// Take in what the shell printed since the last frame.
-    pub fn poll(&mut self) {
+    /// Take in what the shell printed since the last frame. True when the shell has just
+    /// ended.
+    pub fn poll(&mut self) -> bool {
         while let Ok(bytes) = self.incoming.try_recv() {
             self.screen.process(&bytes);
             // Asked where the cursor is (ConPTY waits for it before printing).
@@ -235,7 +258,9 @@ impl Terminal {
         if self.running && matches!(self.child.try_wait(), Ok(Some(_))) {
             self.running = false;
             self.screen.process(b"\r\n[The shell has ended.]\r\n");
+            return true;
         }
+        false
     }
 
     // ------------------------------------------------------------ keyboard and clipboard
@@ -579,6 +604,21 @@ impl Terminal {
                 // Glyphs are forced to the width of a cell so nothing drifts; a wide or
                 // composed character stands alone.
                 let text = found.contents();
+                // Block and line characters fill their cell edge to edge, as a terminal
+                // draws them: the glyphs of the font leave gaps between the rows.
+                if let Some(parts) = single_char(text).and_then(block_parts) {
+                    shaper.flush(row, &mut run);
+                    let origin = point(cell.width * f32::from(col), cell.height * f32::from(row));
+                    for (left, top, right, bottom, shade) in parts {
+                        let at = Bounds::from_corners(
+                            origin + point(cell.width * left, cell.height * top),
+                            origin + point(cell.width * right, cell.height * bottom),
+                        );
+                        shaper.out.push(Mark::Quad(at, alpha(look.ink, look.ink.a * shade)));
+                    }
+                    col += span;
+                    continue;
+                }
                 let alone = span > 1 || text.chars().nth(1).is_some();
                 if !found.has_contents() || alone {
                     shaper.flush(row, &mut run);
@@ -614,6 +654,56 @@ impl Terminal {
         back.extend(front);
         back
     }
+}
+
+fn single_char(text: &str) -> Option<char> {
+    let mut chars = text.chars();
+    let first = chars.next()?;
+    chars.next().is_none().then_some(first)
+}
+
+/// A rectangle of a cell, as fractions of it (left, top, right, bottom), with its opacity.
+type Part = (f32, f32, f32, f32, f32);
+
+/// The rectangles of a block or straight line character; `None` for any other.
+fn block_parts(c: char) -> Option<Vec<Part>> {
+    const UL: Part = (0.0, 0.0, 0.5, 0.5, 1.0);
+    const UR: Part = (0.5, 0.0, 1.0, 0.5, 1.0);
+    const LL: Part = (0.0, 0.5, 0.5, 1.0, 1.0);
+    const LR: Part = (0.5, 0.5, 1.0, 1.0, 1.0);
+    // Lines a twelfth of the cell thick, a sixth when heavy, through its middle.
+    let (thin, heavy) = (1.0 / 12.0, 1.0 / 6.0);
+    let across = |weight: f32| vec![(0.0, 0.5 - weight / 2.0, 1.0, 0.5 + weight / 2.0, 1.0)];
+    let down = |weight: f32| vec![(0.5 - weight / 2.0, 0.0, 0.5 + weight / 2.0, 1.0, 1.0)];
+    let code = u32::from(c);
+    Some(match c {
+        '─' => across(thin),
+        '━' => across(heavy),
+        '│' => down(thin),
+        '┃' => down(heavy),
+        '▀' => vec![(0.0, 0.0, 1.0, 0.5, 1.0)],
+        // Lower one eighth up to full.
+        '▁'..='█' => vec![(0.0, 1.0 - (code - 0x2580) as f32 / 8.0, 1.0, 1.0, 1.0)],
+        // Left seven eighths down to one eighth.
+        '▉'..='▏' => vec![(0.0, 0.0, 1.0 - (code - 0x2588) as f32 / 8.0, 1.0, 1.0)],
+        '▐' => vec![(0.5, 0.0, 1.0, 1.0, 1.0)],
+        '░' => vec![(0.0, 0.0, 1.0, 1.0, 0.25)],
+        '▒' => vec![(0.0, 0.0, 1.0, 1.0, 0.5)],
+        '▓' => vec![(0.0, 0.0, 1.0, 1.0, 0.75)],
+        '▔' => vec![(0.0, 0.0, 1.0, 0.125, 1.0)],
+        '▕' => vec![(0.875, 0.0, 1.0, 1.0, 1.0)],
+        '▖' => vec![LL],
+        '▗' => vec![LR],
+        '▘' => vec![UL],
+        '▙' => vec![UL, LL, LR],
+        '▚' => vec![UL, LR],
+        '▛' => vec![UL, UR, LL],
+        '▜' => vec![UL, UR, LR],
+        '▝' => vec![UR],
+        '▞' => vec![UR, LL],
+        '▟' => vec![UR, LL, LR],
+        _ => return None,
+    })
 }
 
 /// Something to paint, placed from the top left corner of the screen.
@@ -916,24 +1006,25 @@ fn pty_key(key: &Keystroke, application_cursor: bool) -> Option<Vec<u8>> {
     Some(text.into_bytes())
 }
 
-/// The colours of the indexes 0 to 15, as Windows Terminal shows them.
+/// The colours of the indexes 0 to 15, as the dark terminal of VS Code shows them:
+/// readable on a dark panel, where the blue of Windows Terminal is not.
 const ANSI: [(u8, u8, u8); 16] = [
-    (12, 12, 12),
-    (197, 15, 31),
-    (19, 161, 14),
-    (193, 156, 0),
-    (0, 55, 218),
-    (136, 23, 152),
-    (58, 150, 221),
-    (204, 204, 204),
-    (118, 118, 118),
-    (231, 72, 86),
-    (22, 198, 12),
-    (249, 241, 165),
-    (59, 120, 255),
-    (180, 0, 158),
-    (97, 214, 214),
-    (242, 242, 242),
+    (0, 0, 0),
+    (205, 49, 49),
+    (13, 188, 121),
+    (229, 229, 16),
+    (36, 114, 200),
+    (188, 63, 188),
+    (17, 168, 205),
+    (229, 229, 229),
+    (102, 102, 102),
+    (241, 76, 76),
+    (35, 209, 139),
+    (245, 245, 67),
+    (59, 142, 234),
+    (214, 112, 214),
+    (41, 184, 219),
+    (229, 229, 229),
 ];
 
 /// The colour of `color`; `None` for the default one.
@@ -1034,7 +1125,7 @@ mod tests {
         assert_eq!(rgb(vt100::Color::Default), None);
         assert_eq!(
             rgb(vt100::Color::Idx(1)),
-            Some(Color32::from_rgb(197, 15, 31))
+            Some(Color32::from_rgb(205, 49, 49))
         );
         assert_eq!(rgb(vt100::Color::Idx(16)), Some(Color32::from_rgb(0, 0, 0)));
         assert_eq!(
