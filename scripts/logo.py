@@ -1,21 +1,24 @@
-"""Draw the GodCode logo: a white </> centred on plain black.
+"""Draw the GodCode logo: a white </> centred on a black rounded square.
 
 Writes assets/logo.png, assets/favicon.png and assets/icon.ico. Run from the repository.
 """
 from PIL import Image, ImageDraw
 
 SUPER = 4  # drawn larger, then scaled down, for smooth edges
+RADIUS = 22  # corner radius, in hundredths of the side
+SCALE = 0.72  # size of the symbol against the first drawing
 
 
 def draw(size: int) -> Image.Image:
     big = size * SUPER
-    image = Image.new("RGBA", (big, big), (0, 0, 0, 255))
+    image = Image.new("RGBA", (big, big), (0, 0, 0, 0))
     pen = ImageDraw.Draw(image)
     unit = big / 100
-    width = round(7.5 * unit)
+    pen.rounded_rectangle((0, 0, big - 1, big - 1), radius=RADIUS * unit, fill="black")
+    width = round(7.5 * SCALE * unit)
 
     def line(points):
-        scaled = [(x * unit, y * unit) for x, y in points]
+        scaled = [((50 + (x - 50) * SCALE) * unit, (50 + (y - 50) * SCALE) * unit) for x, y in points]
         pen.line(scaled, fill="white", width=width, joint="curve")
         # Round caps: PIL draws butt ends.
         for x, y in (scaled[0], scaled[-1]):
