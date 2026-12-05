@@ -1,14 +1,11 @@
-# Builds the Linux and macOS versions and attaches them to the release.
-name: Release builds
+# Builds GodCode for Windows, Linux and macOS. A pushed tag `v*` publishes the three
+# builds as a release; a manual run only builds them, to check that they still do.
+name: Release
 
 on:
-  release:
-    types: [published]
+  push:
+    tags: ["v*"]
   workflow_dispatch:
-    inputs:
-      tag:
-        description: Release tag to attach the builds to
-        required: true
 
 permissions:
   contents: write
@@ -16,10 +13,25 @@ permissions:
 env:
   APP: GodCode
   BIN: godcode
-  TAG: ${{ github.event.release.tag_name || inputs.tag }}
-  GH_TOKEN: ${{ github.token }}
 
 jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked -p godcode
+      - name: Package
+        shell: bash
+        run: |
+          mkdir dist
+          cp "target/release/$BIN.exe" "dist/$APP-windows-x64.exe"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/*
+
   linux:
     runs-on: ubuntu-22.04
     steps:
@@ -29,13 +41,15 @@ jobs:
       - name: System libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y libxkbcommon-dev libwayland-dev libgl1-mesa-dev \
-            libx11-dev libxcursor-dev libxrandr-dev libxi-dev
-      - run: cargo build --release --locked -p "$BIN"
+          sudo apt-get install -y pkg-config libxkbcommon-dev libxkbcommon-x11-dev \
+            libwayland-dev libvulkan-dev libx11-dev libx11-xcb-dev libxcb1-dev \
+            libxcursor-dev libxrandr-dev libxi-dev libfontconfig1-dev libfreetype6-dev \
+            libssl-dev libdbus-1-dev
+      - run: cargo build --release --locked -p godcode
       - name: Package
         run: |
           dir="$APP-linux-x64"
-          mkdir "$dir"
+          mkdir -p "$dir" dist
           cp "target/release/$BIN" "$dir/"
           cp assets/logo.png "$dir/$BIN.png"
           cat > "$dir/$BIN.desktop" <<EOF
@@ -47,8 +61,11 @@ jobs:
           Terminal=false
           Categories=Development;TextEditor;
           EOF
-          tar -czf "$dir.tar.gz" "$dir"
-      - run: gh release upload "$TAG" "$APP-linux-x64.tar.gz" --clobber
+          tar -czf "dist/$dir.tar.gz" "$dir"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: dist/*
 
   macos:
     runs-on: macos-14
@@ -59,13 +76,14 @@ jobs:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
       - uses: Swatinem/rust-cache@v2
       - run: |
-          cargo build --release --locked -p "$BIN" --target aarch64-apple-darwin
-          cargo build --release --locked -p "$BIN" --target x86_64-apple-darwin
+          cargo build --release --locked -p godcode --target aarch64-apple-darwin
+          cargo build --release --locked -p godcode --target x86_64-apple-darwin
       - name: Package
         run: |
-          version="${TAG#v}"
+          version=$(cargo metadata --no-deps --format-version 1 \
+            | python3 -c 'import json,sys; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"]=="godcode"))')
           app="$APP.app"
-          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" dist
           lipo -create -output "$app/Contents/MacOS/$BIN" \
             "target/aarch64-apple-darwin/release/$BIN" "target/x86_64-apple-darwin/release/$BIN"
           mkdir icon.iconset
@@ -93,5 +111,25 @@ jobs:
           </plist>
           EOF
           codesign --force --deep --sign - "$app"
-          ditto -c -k --keepParent "$app" "$APP-macos-universal.zip"
-      - run: gh release upload "$TAG" "$APP-macos-universal.zip" --clobber
+          ditto -c -k --keepParent "$app" "dist/$APP-macos-universal.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: dist/*
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, linux, macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" \
+            --title "$APP $TAG" --generate-notes
