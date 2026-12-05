@@ -155,7 +155,21 @@ pub fn sync_theme(window: &mut Window, cx: &mut App) {
     colors.link = p.accent_text;
     theme.radius = px(6.0);
     theme.radius_lg = px(10.0);
+    cx.set_global(SyncedScheme(theme::current()));
     window.refresh();
+}
+
+/// The scheme the widgets of GPUI Component were last given.
+struct SyncedScheme(&'static theme::Scheme);
+
+impl Global for SyncedScheme {}
+
+/// [`sync_theme`], when the scheme in use changed since it last ran.
+pub fn sync_theme_if_changed(window: &mut Window, cx: &mut App) {
+    let synced = cx.try_global::<SyncedScheme>();
+    if synced.is_none_or(|synced| !std::ptr::eq(synced.0, theme::current())) {
+        sync_theme(window, cx);
+    }
 }
 
 // ----------------------------------------------------------------------- icons
@@ -225,6 +239,25 @@ pub fn toggle_button(
 /// A button with a label, framed.
 pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
     let p = pal();
+    framed(id, label, p.surface, p.border, p.text, p.hover)
+}
+
+/// The main button of a dialog: filled with the accent.
+pub fn primary_button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
+    let p = pal();
+    framed(id, label, p.accent, p.accent, p.bg, alpha(p.accent, 0.85))
+}
+
+/// A framed button in these colours. GPUI takes one hover style per element: it is set
+/// here, once.
+fn framed(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    fill: Hsla,
+    border: Hsla,
+    text: Hsla,
+    hover: Hsla,
+) -> Stateful<Div> {
     div()
         .id(id)
         .flex()
@@ -236,23 +269,13 @@ pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> State
         .px_2p5()
         .rounded(px(6.0))
         .border_1()
-        .border_color(p.border)
-        .bg(p.surface)
-        .text_color(p.text)
+        .border_color(border)
+        .bg(fill)
+        .text_color(text)
         .text_sm()
         .cursor_pointer()
-        .hover(move |style| style.bg(p.hover))
+        .hover(move |style| style.bg(hover))
         .child(label.into())
-}
-
-/// The main button of a dialog: filled with the accent.
-pub fn primary_button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
-    let p = pal();
-    button(id, label)
-        .bg(p.accent)
-        .border_color(p.accent)
-        .text_color(p.bg)
-        .hover(move |style| style.bg(alpha(p.accent, 0.85)))
 }
 
 /// A row of a list: full width, highlighted under the pointer or when chosen.
@@ -452,6 +475,17 @@ impl Fields {
     pub fn focus<V>(&self, id: Id, window: &mut Window, cx: &mut Context<V>) {
         if let Some(field) = self.fields.get(&id) {
             field.state.update(cx, |state, cx| state.focus(window, cx));
+        }
+    }
+
+    /// Write `value` in the field `id` at once, the caret after it.
+    pub fn write<V>(&mut self, id: Id, value: &str, window: &mut Window, cx: &mut Context<V>) {
+        if let Some(field) = self.fields.get_mut(&id) {
+            let text = value.to_owned();
+            field
+                .state
+                .update(cx, |state, cx| state.replace_all(text, window, cx));
+            field.synced = value.to_owned();
         }
     }
 

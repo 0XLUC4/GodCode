@@ -66,6 +66,9 @@ impl GodApp {
 
     /// A key pressed anywhere in the window: whether a shortcut took it.
     fn key(&mut self, keystroke: &Keystroke, window: &mut Window, cx: &mut Cx) -> bool {
+        if self.dialog_key(keystroke, window, cx) {
+            return true;
+        }
         let Some(key) = Key::from_gpui(&keystroke.key) else {
             return false;
         };
@@ -246,6 +249,7 @@ impl Render for GodApp {
             );
         }
         self.frame(&ctx);
+        ui::sync_theme_if_changed(window, cx);
         let root = self.layout(window, cx);
         ctx.end();
         self.fields.end_frame();

@@ -1,11 +1,21 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use gpui_kit::component::spinner::Spinner;
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    AnyElement, App, Div, FontWeight, HighlightStyle, InteractiveElement as _, IntoElement,
+    ParentElement as _, SharedString, Stateful, StatefulInteractiveElement as _, Styled as _,
+    StyledText, Window, div, px,
+};
+
+use crate::icon;
 use crate::lite::{Color32, Context};
+use crate::ui::{self, pal};
 
 const REPO: &str = "0XLUC4/GodCode";
 const ASSET_NAME: &str = "GodCode-windows-x64.exe";
-const BOLD_FAMILY: &str = "updates-bold";
 const DOWNLOAD_BLUE: Color32 = Color32::from_rgb(0x25, 0x63, 0xEB);
 const CAN_INSTALL: bool = cfg!(windows);
 
@@ -61,23 +71,6 @@ impl Default for Updates {
             close_now: false,
         })))
     }
-}
-
-fn bold_font() -> Option<Vec<u8>> {
-    let windows =
-        std::env::var_os("WINDIR").map(|dir| PathBuf::from(dir).join("Fonts").join("arialbd.ttf"));
-    let unix = [
-        "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
-        "/Library/Fonts/Arial Bold.ttf",
-        "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
-        "/usr/share/fonts/liberation-sans/LiberationSans-Bold.ttf",
-        "/usr/share/fonts/TTF/LiberationSans-Bold.ttf",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-    ];
-    windows
-        .into_iter()
-        .chain(unix.iter().map(PathBuf::from))
-        .find_map(|path| std::fs::read(path).ok())
 }
 
 impl Updates {
@@ -171,6 +164,323 @@ impl Updates {
             ctx.request_repaint();
         });
     }
+}
+
+// ------------------------------------------------------------------- the window
+
+impl Updates {
+    pub fn is_open(&self) -> bool {
+        self.with(|inner| inner.open).unwrap_or(false)
+    }
+
+    pub fn close(&self) {
+        self.with(|inner| inner.open = false);
+    }
+
+    /// Whether the new version is in place and the app is to close now, to restart in it.
+    pub fn take_close_now(&self) -> bool {
+        self.with(|inner| std::mem::take(&mut inner.close_now))
+            .unwrap_or(false)
+    }
+
+    /// The button of the menu bar, with a dot when a newer version is out.
+    pub fn button(&self, ctx: &Context) -> Stateful<Div> {
+        let p = pal();
+        let newest = self.newest();
+        let tip: SharedString = match &newest {
+            Some(release) => format!("Update available: {}", release.tag).into(),
+            None => "Updates".into(),
+        };
+        let shared = self.clone();
+        let ctx = ctx.clone();
+        div()
+            .id("updates")
+            .relative()
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .size(px(22.0))
+            .rounded(px(6.0))
+            .text_color(p.text_dim)
+            .cursor_pointer()
+            .hover(move |style| style.bg(p.hover).text_color(p.text))
+            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+            .child(ui::icon(icon::ARROW_CIRCLE_UP))
+            .when(newest.is_some(), |button| {
+                button.child(
+                    div()
+                        .absolute()
+                        .top(px(1.0))
+                        .right(px(1.0))
+                        .size(px(7.0))
+                        .rounded_full()
+                        .bg(ui::hsla(DOWNLOAD_BLUE)),
+                )
+            })
+            .on_click(move |_, window, _| {
+                shared.open(&ctx);
+                window.refresh();
+            })
+    }
+
+    /// The window of the versions, when it is open.
+    pub fn render(&self, ctx: &Context) -> Option<AnyElement> {
+        if !self.is_open() {
+            return None;
+        }
+        let shared = self.clone();
+        let dismiss = move |window: &mut Window, _: &mut App| {
+            shared.close();
+            window.refresh();
+        };
+        let shared = self.clone();
+        let close = ui::button("updates-close", "Close").on_click(move |_, window, _| {
+            shared.close();
+            window.refresh();
+        });
+        let dialog = ui::dialog("updates-window", "", 460.0, dismiss.clone())
+            .children(self.body(ctx))
+            .child(div().flex().child(close));
+        Some(ui::backdrop(dialog, dismiss).into_any_element())
+    }
+
+    fn body(&self, ctx: &Context) -> Vec<AnyElement> {
+        let p = pal();
+        let mut parts = vec![
+            div()
+                .text_size(px(18.0))
+                .font_weight(FontWeight::BOLD)
+                .child(ui::with_icon(icon::ARROW_CIRCLE_UP, "Updates"))
+                .into_any_element(),
+        ];
+        let current = env!("CARGO_PKG_VERSION");
+        let Some(check) = self.with(|inner| inner.check.clone()) else {
+            return parts;
+        };
+        match check {
+            Check::Idle | Check::Loading => parts.push(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(Spinner::new())
+                    .child("Looking for new versions…")
+                    .into_any_element(),
+            ),
+            Check::Failed(err) => {
+                let shared = self.clone();
+                let ctx = ctx.clone();
+                let again = ui::button("updates-again", "Try again").on_click(move |_, window, _| {
+                    shared.check(&ctx);
+                    window.refresh();
+                });
+                parts.push(div().text_color(p.error).child(err).into_any_element());
+                parts.push(div().flex().child(again).into_any_element());
+            }
+            Check::Ready(releases) => {
+                let newest = releases.iter().find(|release| release.is_newer());
+                let status = match newest {
+                    Some(release) => format!("{} is out. You have version {current}.", release.tag),
+                    None => format!("You have the latest version ({current})."),
+                };
+                parts.push(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(status)
+                        .into_any_element(),
+                );
+                if releases.is_empty() {
+                    parts.push(ui::dim("No release published yet.").into_any_element());
+                }
+                let latest = newest.map(|release| release.tag.clone());
+                let listed = releases.iter().enumerate().map(|(index, release)| {
+                    let latest = latest.as_deref() == Some(release.tag.as_str());
+                    self.release(ctx, index, release, latest)
+                });
+                parts.push(
+                    div()
+                        .id("updates-releases")
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .max_h(px(380.0))
+                        .overflow_y_scroll()
+                        .children(listed)
+                        .into_any_element(),
+                );
+            }
+        }
+        let all = format!("https://github.com/{REPO}/releases");
+        parts.push(link("updates-all", "All releases on GitHub", all).into_any_element());
+        parts
+    }
+
+    /// A release: its name, its date, its notes, and how to get it.
+    fn release(&self, ctx: &Context, index: usize, release: &Release, latest: bool) -> AnyElement {
+        let p = pal();
+        let title = div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(
+                div()
+                    .text_size(px(16.0))
+                    .font_weight(FontWeight::BOLD)
+                    .child(release.name.clone()),
+            )
+            .when(release.is_newer(), |title| {
+                title.child(
+                    div()
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(ui::hsla(DOWNLOAD_BLUE))
+                        .child("New"),
+                )
+            });
+        let mut part = div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .pt_2()
+            .border_t_1()
+            .border_color(p.border)
+            .child(title)
+            .child(ui::dim(format!("{} · {}", release.tag, release.date)).text_xs());
+        if !release.notes.is_empty() {
+            part = part.child(notes(&release.notes));
+        }
+        match (&release.asset, latest && CAN_INSTALL) {
+            (Some(asset), true) => part = part.child(self.install_row(ctx, asset)),
+            _ if !release.url.is_empty() => {
+                let label = format!("{}  View on GitHub", icon::ARROW_SQUARE_OUT);
+                part = part.child(link(("updates-release", index), label, release.url.clone()));
+            }
+            _ => {}
+        }
+        part.into_any_element()
+    }
+
+    fn install_row(&self, ctx: &Context, asset: &str) -> AnyElement {
+        let p = pal();
+        let Some(state) = self.with(|inner| inner.install.clone()) else {
+            return div().into_any_element();
+        };
+        if matches!(state, Install::Downloading) {
+            let said = format!(
+                "Downloading the update… {} restarts when it is done.",
+                crate::APP_NAME
+            );
+            return div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(Spinner::new())
+                .child(said)
+                .into_any_element();
+        }
+        let tip: SharedString =
+            format!("Replace {} with this version and restart", crate::APP_NAME).into();
+        let shared = self.clone();
+        let ctx = ctx.clone();
+        let url = asset.to_owned();
+        let blue = ui::hsla(DOWNLOAD_BLUE);
+        let install = div()
+            .id("updates-install")
+            .flex()
+            .items_center()
+            .h(px(30.0))
+            .px_3()
+            .rounded(px(6.0))
+            .cursor_pointer()
+            .bg(blue)
+            .text_color(ui::hsla(Color32::WHITE))
+            .font_weight(FontWeight::BOLD)
+            .hover(move |style| style.bg(ui::alpha(blue, 0.85)))
+            .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+            .child(ui::with_icon(icon::DOWNLOAD_SIMPLE, "Download and install"))
+            .on_click(move |_, window, _| {
+                shared.install(&ctx, url.clone());
+                window.refresh();
+            });
+        div()
+            .flex()
+            .flex_col()
+            .items_start()
+            .gap_1()
+            .pt_1()
+            .child(install)
+            .when_some(
+                match state {
+                    Install::Failed(err) => Some(err),
+                    _ => None,
+                },
+                |row, err| row.child(div().text_color(p.error).child(err)),
+            )
+            .into_any_element()
+    }
+}
+
+/// A line of text that opens `url` in the browser.
+fn link(
+    id: impl Into<gpui_kit::ElementId>,
+    label: impl Into<SharedString>,
+    url: String,
+) -> Stateful<Div> {
+    let p = pal();
+    div()
+        .id(id)
+        .text_color(p.accent_text)
+        .cursor_pointer()
+        .hover(|style| style.underline())
+        .child(label.into())
+        .on_click(move |_, _, cx| cx.open_url(&url))
+}
+
+/// The notes of a release, written in a little Markdown: headings, bullets, `**bold**`.
+fn notes(text: &str) -> Div {
+    let mut lines = div().flex().flex_col().gap_0p5();
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            lines = lines.child(div().h(px(4.0)));
+            continue;
+        }
+        if let Some(heading) = trimmed.strip_prefix('#') {
+            let heading = heading.trim_start_matches('#').trim();
+            lines = lines.child(div().text_size(px(15.0)).child(rich(heading, true)));
+            continue;
+        }
+        let bullet = ["- ", "* ", "+ "]
+            .iter()
+            .find_map(|marker| trimmed.strip_prefix(marker));
+        lines = lines.child(match bullet {
+            Some(item) => div()
+                .flex()
+                .gap_2()
+                .child(div().flex_none().child("•"))
+                .child(div().flex_1().min_w_0().child(rich(item, false))),
+            None => div().child(rich(trimmed, false)),
+        });
+    }
+    lines
+}
+
+/// `line` with what stands between `**` in bold, all of it when `all_bold`.
+fn rich(line: &str, all_bold: bool) -> StyledText {
+    let bold = HighlightStyle {
+        font_weight: Some(FontWeight::BOLD),
+        ..HighlightStyle::default()
+    };
+    let mut text = String::new();
+    let mut highlights = Vec::new();
+    for (index, part) in line.split("**").enumerate() {
+        let start = text.len();
+        text.push_str(&part.replace('`', ""));
+        if (all_bold || index % 2 == 1) && text.len() > start {
+            highlights.push((start..text.len(), bold));
+        }
+    }
+    StyledText::new(text).with_highlights(highlights)
 }
 
 fn user_agent() -> String {

@@ -1693,6 +1693,8 @@ pub struct GodApp {
     /// What GPUI keeps running for the window: key interception, the clock of the polls.
     subscriptions: Vec<gpui_kit::Subscription>,
     clock_task: Option<gpui_kit::Task<()>>,
+    /// What the menus, tabs and dialogs keep for GPUI alone.
+    chrome: chrome::Chrome,
     updates: crate::updates::Updates,
     tabs: Vec<Tab>,
     active: usize,
@@ -2022,6 +2024,7 @@ impl GodApp {
             fields: crate::ui::Fields::default(),
             subscriptions: Vec::new(),
             clock_task: None,
+            chrome: chrome::Chrome::default(),
             updates: crate::updates::Updates::default(),
             tabs: Vec::new(),
             active: 0,
