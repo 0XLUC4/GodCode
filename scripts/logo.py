@@ -1,6 +1,6 @@
 """Draw the GodCode logo: a white </> centred on a black rounded square.
 
-Writes assets/logo.png, assets/favicon.png and assets/icon.ico. Run from the repository.
+Writes assets/logo.png and assets/icon.ico. Run from the repository.
 """
 from PIL import Image, ImageDraw
 
@@ -32,9 +32,8 @@ def draw(size: int) -> Image.Image:
 
 
 draw(512).save("assets/logo.png")
-draw(64).save("assets/favicon.png")
 draw(256).save(
     "assets/icon.ico",
     sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)],
 )
-print("wrote assets/logo.png, assets/favicon.png, assets/icon.ico")
+print("wrote assets/logo.png, assets/icon.ico")
