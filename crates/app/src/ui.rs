@@ -269,6 +269,19 @@ pub fn toggle_button(
 
 /// A button with a label, framed.
 pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
+    button_frame(id).child(label.into())
+}
+
+/// A [`button`] with a glyph before its label.
+pub fn icon_text_button(
+    id: impl Into<ElementId>,
+    glyph: &'static str,
+    label: impl Into<SharedString>,
+) -> Stateful<Div> {
+    button_frame(id).child(icon(glyph)).child(label.into())
+}
+
+fn button_frame(id: impl Into<ElementId>) -> Stateful<Div> {
     let p = pal();
     div()
         .id(id)
@@ -287,7 +300,6 @@ pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> State
         .text_sm()
         .cursor_pointer()
         .hover(move |style| style.bg(p.hover))
-        .child(label.into())
 }
 
 /// The main button of a dialog: filled with the accent.

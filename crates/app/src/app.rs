@@ -1692,6 +1692,8 @@ pub struct GodApp {
     fields: crate::ui::Fields,
     /// Where the lists of the side bar are scrolled.
     side_lists: side::Lists,
+    /// Where the floating windows of the tools stand.
+    floating: windows::Floating,
     /// What GPUI keeps running for the window: key interception, the clock of the polls.
     subscriptions: Vec<gpui_kit::Subscription>,
     clock_task: Option<gpui_kit::Task<()>>,
@@ -2025,6 +2027,7 @@ impl GodApp {
             storage: crate::storage::Storage::default(),
             fields: crate::ui::Fields::default(),
             side_lists: side::Lists::default(),
+            floating: windows::Floating::default(),
             subscriptions: Vec::new(),
             clock_task: None,
             updates: crate::updates::Updates::default(),
