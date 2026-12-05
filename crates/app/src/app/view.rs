@@ -20,7 +20,7 @@ pub(super) type Cx<'a> = gpui_kit::Context<'a, GodApp>;
 
 /// How often the app looks at what its threads found, while nothing else wakes it.
 const POLL: Duration = Duration::from_millis(120);
-pub(super) const ACTIVITY_WIDTH: f32 = 44.0;
+pub(super) const ACTIVITY_WIDTH: f32 = 48.0;
 pub(super) const SIDE_WIDTH: f32 = 260.0;
 pub(super) const BOTTOM_HEIGHT: f32 = 240.0;
 pub(super) const CHAT_WIDTH: f32 = 400.0;
@@ -297,7 +297,7 @@ impl GodApp {
             .font_family(".SystemUIFont")
             .on_modifiers_changed(cx.listener(|_, _: &ModifiersChangedEvent, _, cx| cx.notify()))
             .on_drop(dropped)
-            .when(!zen, |root| root.child(menu))
+            .child(menu)
             .child(body)
             .children(overlays)
     }

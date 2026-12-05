@@ -114,7 +114,7 @@ const PROMPT_FIELD: &str = "file-prompt";
 
 impl GodApp {
     /// The menus, across the top.
-    pub(super) fn menu_bar(&mut self, _window: &mut Window, cx: &mut Cx) -> AnyElement {
+    pub(super) fn menu_bar(&mut self, window: &mut Window, cx: &mut Cx) -> AnyElement {
         let p = pal();
         let app = cx.entity().downgrade();
         let menus = MENUS.iter().enumerate().map(|(index, (title, items))| {
@@ -139,8 +139,8 @@ impl GodApp {
                     .gap_1()
                     .h(px(22.0))
                     .px_2()
-                    .rounded(px(6.0))
-                    .text_size(px(12.5))
+                    .rounded(px(4.0))
+                    .text_size(px(13.0))
                     .cursor_pointer()
                     .hover(move |style| style.bg(p.hover))
                     .tooltip(tooltip("Branches: switch, create, merge"))
@@ -187,18 +187,44 @@ impl GodApp {
             .child(rule())
             .child(self.updates.button(&ctx))
             .child(
-                ui::small_icon_button("theme", glyph, tip)
+                ui::icon_button("theme", glyph, tip)
                     .on_click(GodApp::on_cmd(Cmd::ToggleTheme, cx)),
             );
+        // The bar is the title bar of the window: the logo, the menus, a part to drag the
+        // window by that shows its title, the tools, and the buttons of the window.
+        let logo = self.logo.clone().map(|logo| {
+            img(logo)
+                .size(px(18.0))
+                .rounded(px(4.0))
+                .flex_none()
+                .mx_2()
+        });
+        let title = div()
+            .flex_1()
+            .min_w(px(24.0))
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .text_ellipsis()
+            .text_center()
+            .text_size(px(12.0))
+            .text_color(p.text_dim)
+            .child(self.title.clone());
         div()
+            .id("title-bar")
             .flex()
             .flex_none()
             .items_center()
-            .h(px(30.0))
-            .px_2()
+            .h(px(TITLE_BAR_HEIGHT))
+            .pl_1()
             .bg(p.surface)
+            .border_b_1()
+            .border_color(p.border)
+            .when(cfg!(target_os = "macos"), |bar| bar.pl(px(78.0)))
+            .children(logo)
             .children(menus)
-            .child(tools)
+            .child(drag_area(title))
+            .child(tools.ml_0().mr_1())
+            .child(window_controls(window))
             .into_any_element()
     }
 
@@ -209,7 +235,7 @@ impl GodApp {
         cx: &mut Cx,
     ) -> Vec<Stateful<Div>> {
         let buttons = buttons.iter().map(|(glyph, tip, cmd)| {
-            ui::small_icon_button(*tip, glyph, tip).on_click(GodApp::on_cmd(*cmd, cx))
+            ui::icon_button(*tip, glyph, tip).on_click(GodApp::on_cmd(*cmd, cx))
         });
         buttons.collect()
     }
@@ -257,17 +283,15 @@ impl GodApp {
             .flex_none()
             .items_end()
             .h(px(TAB_HEIGHT))
-            .pt_1()
-            .px_1()
-            .gap_0p5()
             .bg(p.surface)
+            .border_b_1()
+            .border_color(p.border)
             .child(
                 div()
                     .flex()
                     .items_end()
                     .h_full()
                     .min_w_0()
-                    .gap_0p5()
                     .overflow_hidden()
                     .children(tabs),
             )
@@ -319,13 +343,17 @@ impl GodApp {
             .h_full()
             .min_w(px(112.0))
             .pl_3()
-            .pr_2()
-            .text_size(px(14.0))
+            .pr_1p5()
+            .text_size(px(13.0))
             .text_color(color)
             .cursor_pointer()
             .map(|tab| match active {
-                true => tab.bg(p.bg).rounded_tl(px(8.0)).rounded_tr(px(8.0)),
-                false => tab.rounded(px(8.0)).hover(move |style| style.bg(p.hover)),
+                // The tab in front is underlined with the accent, as IntelliJ does.
+                true => tab.bg(p.bg).border_b_2().border_color(p.accent),
+                false => tab
+                    .border_b_2()
+                    .border_color(gpui_kit::transparent_black())
+                    .hover(move |style| style.bg(p.hover).text_color(p.text)),
             })
             .tooltip(tooltip(name.clone()))
             .child(file_icon(&tab.name))
@@ -2084,20 +2112,32 @@ fn activity_button(
     } else {
         ui::icon(glyph)
     };
+    // The view on show is told by a bar of the accent at the edge of the window.
+    let marker = div()
+        .absolute()
+        .left(px(-7.0))
+        .top(px(7.0))
+        .w(px(3.0))
+        .h(px(20.0))
+        .rounded(px(2.0))
+        .when(on, |marker| marker.bg(p.accent));
     div()
         .id(id)
+        .relative()
         .flex()
         .flex_none()
         .items_center()
         .justify_center()
-        .size(px(28.0))
+        .size(px(32.0))
         .rounded(px(6.0))
-        .text_size(px(16.0))
+        .text_size(px(18.0))
         .text_color(if on { p.text } else { p.text_dim })
         .cursor_pointer()
-        .when(on, |button| button.bg(p.selected))
+        .when(on, |button| button.bg(p.hover))
         .hover(move |style| style.bg(p.hover).text_color(p.text))
+        .active(move |style| style.bg(p.selected))
         .tooltip(tooltip(tip))
+        .child(marker)
         .child(glyph)
 }
 
@@ -2157,4 +2197,76 @@ fn file_icon(name: &str) -> Div {
             .font_weight(FontWeight::BOLD)
             .child(label),
     )
+}
+
+/// Height of the title bar the app draws in place of the system's.
+const TITLE_BAR_HEIGHT: f32 = 38.0;
+/// Width of a window button, as Windows draws them.
+const CONTROL_WIDTH: f32 = 46.0;
+const CLOSE_RED: u32 = 0xC42B1C;
+
+/// The empty part of the title bar: it moves the window, a double click maximizes it.
+fn drag_area(content: Div) -> impl IntoElement {
+    div()
+        .id("drag")
+        .flex()
+        .flex_1()
+        .h_full()
+        .items_center()
+        .min_w(px(24.0))
+        .window_control_area(WindowControlArea::Drag)
+        // Windows moves the window itself, from the area above.
+        .when(!cfg!(windows), |area| {
+            area.on_mouse_down(MouseButton::Left, |_, window, _| window.start_window_move())
+                .on_click(|event, window, _| {
+                    if event.click_count() == 2 {
+                        window.zoom_window();
+                    }
+                })
+        })
+        .child(content)
+}
+
+/// Minimize, maximize and close, drawn as Windows draws them. macOS keeps its own.
+fn window_controls(window: &Window) -> impl IntoElement {
+    if cfg!(target_os = "macos") {
+        return div();
+    }
+    let p = pal();
+    let maximize = if window.is_maximized() {
+        icon::COPY
+    } else {
+        icon::SQUARE
+    };
+    let control = |id: &'static str, glyph: &'static str, area: WindowControlArea| {
+        let (hover, hover_text) = if area == WindowControlArea::Close {
+            (Hsla::from(rgb(CLOSE_RED)), gpui_kit::white())
+        } else {
+            (p.hover, p.text)
+        };
+        div()
+            .id(id)
+            .flex()
+            .items_center()
+            .justify_center()
+            .w(px(CONTROL_WIDTH))
+            .h_full()
+            .text_color(p.text_dim)
+            .hover(move |style| style.bg(hover).text_color(hover_text))
+            .window_control_area(area)
+            .child(ui::icon(glyph))
+            .when(!cfg!(windows), |control| {
+                control.on_click(move |_, window, _| match area {
+                    WindowControlArea::Min => window.minimize_window(),
+                    WindowControlArea::Max => window.zoom_window(),
+                    _ => window.remove_window(),
+                })
+            })
+    };
+    div()
+        .flex()
+        .h_full()
+        .child(control("minimize", icon::MINUS, WindowControlArea::Min))
+        .child(control("maximize", maximize, WindowControlArea::Max))
+        .child(control("close", icon::X, WindowControlArea::Close))
 }

@@ -256,18 +256,20 @@ pub fn icon_button(id: impl Into<ElementId>, glyph: &'static str, tip: &'static 
         .flex_none()
         .items_center()
         .justify_center()
-        .size(px(28.0))
-        .rounded(px(6.0))
+        .size(px(26.0))
+        .rounded(px(4.0))
+        .text_size(px(16.0))
         .text_color(p.text_dim)
         .cursor_pointer()
         .hover(move |style| style.bg(p.hover).text_color(p.text))
+        .active(move |style| style.bg(p.selected))
         .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip).build(window, cx))
         .child(icon(glyph))
 }
 
 /// A smaller [`icon_button`], for the close button of a tab and the like.
 pub fn small_icon_button(id: impl Into<ElementId>, glyph: &'static str, tip: &'static str) -> Stateful<Div> {
-    icon_button(id, glyph, tip).size(px(20.0)).text_sm()
+    icon_button(id, glyph, tip).size(px(20.0)).text_size(px(13.0))
 }
 
 /// An [`icon_button`] that shows whether what it switches is on.
@@ -278,13 +280,13 @@ pub fn toggle_button(
     on: bool,
 ) -> Stateful<Div> {
     let p = pal();
-    icon_button(id, glyph, tip).when(on, |button| button.bg(p.selected).text_color(p.text))
+    icon_button(id, glyph, tip).when(on, |button| button.bg(p.selected).text_color(p.accent_text))
 }
 
 /// A button with a label, framed.
 pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
     let p = pal();
-    framed(id, p.surface, p.border, p.text, p.hover).child(label.into())
+    framed(id, p.bg, p.hover, p.text, p.hover).child(label.into())
 }
 
 /// A [`button`] with a glyph before its label.
@@ -294,7 +296,7 @@ pub fn icon_text_button(
     label: impl Into<SharedString>,
 ) -> Stateful<Div> {
     let p = pal();
-    framed(id, p.surface, p.border, p.text, p.hover)
+    framed(id, p.bg, p.hover, p.text, p.hover)
         .child(icon(glyph))
         .child(label.into())
 }
@@ -302,7 +304,7 @@ pub fn icon_text_button(
 /// The main button of a dialog: filled with the accent.
 pub fn primary_button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
     let p = pal();
-    framed(id, p.accent, p.accent, p.bg, alpha(p.accent, 0.85)).child(label.into())
+    framed(id, p.accent, p.accent, gpui_kit::white(), alpha(p.accent, 0.85)).child(label.into())
 }
 
 /// A framed button in these colours. GPUI takes one hover style per element: it is set
@@ -315,16 +317,17 @@ fn framed(id: impl Into<ElementId>, fill: Hsla, border: Hsla, text: Hsla, hover:
         .items_center()
         .justify_center()
         .gap_1p5()
-        .h(px(26.0))
-        .px_2p5()
-        .rounded(px(6.0))
+        .h(px(28.0))
+        .px_3()
+        .rounded(px(4.0))
         .border_1()
         .border_color(border)
         .bg(fill)
         .text_color(text)
-        .text_sm()
+        .text_size(px(13.0))
         .cursor_pointer()
         .hover(move |style| style.bg(hover))
+        .active(|style| style.opacity(0.85))
 }
 
 /// A row of a list: full width, highlighted under the pointer or when chosen.
@@ -336,7 +339,7 @@ pub fn list_row(id: impl Into<ElementId>, chosen: bool) -> Stateful<Div> {
         .items_center()
         .gap_1p5()
         .w_full()
-        .h(px(22.0))
+        .h(px(24.0))
         .px_2()
         .flex_none()
         .overflow_hidden()

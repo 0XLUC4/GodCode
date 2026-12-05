@@ -58,13 +58,17 @@ fn main() {
                 } else {
                     WindowBounds::Windowed(bounds)
                 }),
+                // The app draws its own title bar.
                 titlebar: Some(TitlebarOptions {
                     title: Some(APP_NAME.into()),
-                    appears_transparent: false,
-                    traffic_light_position: None,
+                    appears_transparent: true,
+                    traffic_light_position: Some(point(px(14.0), px(12.0))),
                 }),
                 window_min_size: Some(size(px(MIN_SIZE.0), px(MIN_SIZE.1))),
                 app_id: Some("godcode".into()),
+                // Opaque windows are cleared to white before each frame: a white flash
+                // whenever a frame is late or the window grows. This clears to nothing.
+                window_background: WindowBackgroundAppearance::Transparent,
                 ..Default::default()
             };
             let paths = paths.clone();
