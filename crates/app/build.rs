@@ -7,8 +7,8 @@ fn main() {
     }
     let mut resource = winresource::WindowsResource::new();
     resource.set_icon("../../assets/icon.ico");
-    resource.set("ProductName", "GodCode");
-    resource.set("FileDescription", "GodCode");
+    resource.set("ProductName", "CodeEditor");
+    resource.set("FileDescription", "CodeEditor");
     if let Err(err) = resource.compile() {
         // A missing Windows SDK must not block the build; the exe just keeps the default icon.
         println!("cargo:warning=could not embed the Windows icon: {err}");

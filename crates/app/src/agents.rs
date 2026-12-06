@@ -142,7 +142,7 @@ pub fn ask(
     let mut command = Command::new(&program);
     // Codex writes its last message here, apart from what it shows of its work.
     let answer_file =
-        std::env::temp_dir().join(format!("godcode-codex-{}.txt", std::process::id()));
+        std::env::temp_dir().join(format!("codeeditor-codex-{}.txt", std::process::id()));
     match agent {
         Agent::ClaudeCode => {
             command.args(["-p", "--output-format", "json"]);
@@ -235,7 +235,7 @@ pub fn review(before: &str, now: &str) -> Review {
     let before = before.replace("\r\n", "\n");
     let old: Vec<&str> = before.lines().collect();
     let mut review = Review::default();
-    for edit in godcode_core::merge::diff(&before, now) {
+    for edit in codeeditor_core::merge::diff(&before, now) {
         if !edit.new.is_empty() {
             review.added.push(edit.new.clone());
         }
@@ -271,7 +271,7 @@ fn changed_at(path: &Path) -> Option<SystemTime> {
 /// Read the files of the project in `root`, as the search sees them.
 pub fn snapshot(root: &Path) -> Snapshot {
     let mut kept = 0;
-    let files = godcode_core::search::files(root, &AtomicBool::new(false))
+    let files = codeeditor_core::search::files(root, &AtomicBool::new(false))
         .into_iter()
         .map(|path| {
             let size = std::fs::metadata(&path).map_or(u64::MAX, |meta| meta.len());
@@ -290,7 +290,7 @@ pub fn snapshot(root: &Path) -> Snapshot {
 
 /// What changed in the project since `snapshot`, in the order of the paths.
 pub fn changes(snapshot: &Snapshot) -> Vec<Change> {
-    let now = godcode_core::search::files(&snapshot.root, &AtomicBool::new(false));
+    let now = codeeditor_core::search::files(&snapshot.root, &AtomicBool::new(false));
     let mut changes: Vec<Change> = Vec::new();
     for path in &now {
         let before = match snapshot.files.get(path) {
@@ -398,7 +398,7 @@ last words
 
     #[test]
     fn changes_are_found_and_undone() {
-        let root = std::env::temp_dir().join(format!("godcode-agent-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("codeeditor-agent-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("src")).unwrap();
         std::fs::write(

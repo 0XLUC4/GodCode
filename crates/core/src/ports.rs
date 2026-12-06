@@ -137,7 +137,7 @@ fn parse_lsof(text: &str) -> Vec<(String, u16, u32, Option<String>)> {
 /// End the program that holds a port.
 pub fn kill(pid: u32) -> Result<(), String> {
     if pid == std::process::id() {
-        return Err("That is GodCode itself".into());
+        return Err("That is CodeEditor itself".into());
     }
     let pid_text = pid.to_string();
     let (program, args): (&str, Vec<&str>) = if cfg!(windows) {

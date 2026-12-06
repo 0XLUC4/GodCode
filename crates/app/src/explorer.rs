@@ -5,7 +5,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
-use godcode_core::git::{Change, State};
+use codeeditor_core::git::{Change, State};
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::scroll::Scrollbar;
 use gpui_kit::component::tooltip::Tooltip;
@@ -1076,7 +1076,7 @@ mod tests {
 
     #[test]
     fn copies() {
-        let base = std::env::temp_dir().join(format!("godcode-copy-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("codeeditor-copy-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let src = base.join("src");
         std::fs::create_dir_all(src.join("inner")).unwrap();

@@ -426,7 +426,7 @@ fn startup(target: &Target) -> Vec<u8> {
         "client_encoding",
         "UTF8",
         "application_name",
-        "GodCode",
+        "CodeEditor",
     ] {
         body.extend(ended(text));
     }
@@ -1303,8 +1303,8 @@ mod tests {
         assert_eq!(message(b'Q', &ended("select 1")), b"Q\0\0\0\x0dselect 1\0");
         assert_eq!(message(b'X', &[]), b"X\0\0\0\x04");
         let target = Target::parse("postgres://luca:pw@host/shop").unwrap();
-        let expected: &[u8] = b"\0\0\0\x4f\0\x03\0\0user\0luca\0database\0shop\0\
-            client_encoding\0UTF8\0application_name\0GodCode\0\0";
+        let expected: &[u8] = b"\0\0\0\x52\0\x03\0\0user\0luca\0database\0shop\0\
+            client_encoding\0UTF8\0application_name\0CodeEditor\0\0";
         assert_eq!(startup(&target), expected);
     }
 
@@ -1390,7 +1390,7 @@ mod tests {
                     "client_encoding",
                     "UTF8",
                     "application_name",
-                    "GodCode"
+                    "CodeEditor"
                 ]
             );
             tell(stream, b'R', &request(0, &[]));

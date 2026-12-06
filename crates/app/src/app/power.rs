@@ -1,9 +1,9 @@
-//! Developer toolbox, regex lab, coding time and the memory GodCode uses: the small tools
+//! Developer toolbox, regex lab, coding time and the memory CodeEditor uses: the small tools
 //! people otherwise look for on websites or in extensions.
 
-use godcode_core::activity::{self, Activity};
-use godcode_core::regex_lab::{self, Flags};
-use godcode_core::toolbox;
+use codeeditor_core::activity::{self, Activity};
+use codeeditor_core::regex_lab::{self, Flags};
+use codeeditor_core::toolbox;
 use gpui_kit::component::radio::Radio;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
@@ -390,7 +390,7 @@ impl GodApp {
             .gap_2()
             .child(div().flex().gap_6().child(big(today, "today")).child(big(this_week, "these 7 days")))
             .child(ui::dim(
-                "Counted while you type, click or scroll in GodCode; kept on this computer only.",
+                "Counted while you type, click or scroll in CodeEditor; kept on this computer only.",
             ))
             .child(div().flex().pt_2().children(bars))
             .child(div().flex().gap_4().pt_2().children(columns));

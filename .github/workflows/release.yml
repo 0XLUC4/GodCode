@@ -1,4 +1,4 @@
-# Builds GodCode for Windows, Linux and macOS. A pushed tag `v*` publishes the three
+# Builds CodeEditor for Windows, Linux and macOS. A pushed tag `v*` publishes the three
 # builds as a release; a manual run only builds them, to check that they still do.
 name: Release
 
@@ -11,8 +11,8 @@ permissions:
   contents: write
 
 env:
-  APP: GodCode
-  BIN: godcode
+  APP: CodeEditor
+  BIN: codeeditor
 
 jobs:
   windows:
@@ -21,7 +21,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - run: cargo build --release --locked -p godcode
+      - run: cargo build --release --locked -p codeeditor
       - name: Package
         shell: bash
         run: |
@@ -45,7 +45,7 @@ jobs:
             libwayland-dev libvulkan-dev libx11-dev libx11-xcb-dev libxcb1-dev \
             libxcursor-dev libxrandr-dev libxi-dev libfontconfig1-dev libfreetype6-dev \
             libssl-dev libdbus-1-dev
-      - run: cargo build --release --locked -p godcode
+      - run: cargo build --release --locked -p codeeditor
       - name: Package
         run: |
           dir="$APP-linux-x64"
@@ -76,12 +76,12 @@ jobs:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
       - uses: Swatinem/rust-cache@v2
       - run: |
-          cargo build --release --locked -p godcode --target aarch64-apple-darwin
-          cargo build --release --locked -p godcode --target x86_64-apple-darwin
+          cargo build --release --locked -p codeeditor --target aarch64-apple-darwin
+          cargo build --release --locked -p codeeditor --target x86_64-apple-darwin
       - name: Package
         run: |
           version=$(cargo metadata --no-deps --format-version 1 \
-            | python3 -c 'import json,sys; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"]=="godcode"))')
+            | python3 -c 'import json,sys; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"]=="codeeditor"))')
           app="$APP.app"
           mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" dist
           lipo -create -output "$app/Contents/MacOS/$BIN" \

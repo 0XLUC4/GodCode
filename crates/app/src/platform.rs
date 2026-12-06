@@ -10,7 +10,7 @@ pub fn write_atomic(target: &Path, bytes: &[u8]) -> Result<(), String> {
         .file_name()
         .map(OsString::from)
         .unwrap_or_else(|| OsString::from("file"));
-    temp_name.push(".godcode.tmp");
+    temp_name.push(".codeeditor.tmp");
     let temp = target.with_file_name(temp_name);
     let written = std::fs::File::create(&temp)
         .and_then(|mut file| {

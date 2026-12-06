@@ -1,7 +1,7 @@
 //! Starting work: the New Project window, the kinds of file offered in the New File
 //! question, and the bar that offers to install the language server a file is missing.
 
-use godcode_core::project::{self, TEMPLATES};
+use codeeditor_core::project::{self, TEMPLATES};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ClickEvent, Div, FontWeight, InteractiveElement as _, IntoElement,

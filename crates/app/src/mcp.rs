@@ -250,7 +250,7 @@ fn hello() -> Value {
     json!({
         "protocolVersion": PROTOCOL,
         "capabilities": {},
-        "clientInfo": { "name": "GodCode", "version": env!("CARGO_PKG_VERSION") },
+        "clientInfo": { "name": "CodeEditor", "version": env!("CARGO_PKG_VERSION") },
     })
 }
 
@@ -1127,7 +1127,7 @@ lines.on('line', (line) => {
     if (name === 'echo') answer(id, said(given.text));
     else if (name === 'fail') answer(id, said('it broke', true));
     else if (name === 'picture') answer(id, { content: [{ type: 'image', data: 'AAAA', mimeType: 'image/png' }] });
-    else if (name === 'env') answer(id, said(String(process.env.GODCODE_MCP_TEST)));
+    else if (name === 'env') answer(id, said(String(process.env.CODEEDITOR_MCP_TEST)));
     else if (name === 'pid') answer(id, said(String(process.pid)));
     else if (name === 'ask') {
       waiting['asked-' + id] = id;
@@ -1150,7 +1150,7 @@ lines.on('line', (line) => {
             eprintln!("skipped: `node` is not installed");
             return None;
         }
-        let name = format!("godcode-mcp-{}-{name}.js", std::process::id());
+        let name = format!("codeeditor-mcp-{}-{name}.js", std::process::id());
         let file = std::env::temp_dir().join(name);
         std::fs::write(&file, text).expect("script");
         Some(file)
@@ -1161,7 +1161,7 @@ lines.on('line', (line) => {
             name: "fake".to_owned(),
             command: command.to_owned(),
             args: args.iter().map(|arg| (*arg).to_owned()).collect(),
-            env: vec![("GODCODE_MCP_TEST".to_owned(), "lent".to_owned())],
+            env: vec![("CODEEDITOR_MCP_TEST".to_owned(), "lent".to_owned())],
             url: None,
             headers: Vec::new(),
         }
@@ -1297,7 +1297,7 @@ lines.on('line', (line) => {
     fn tokens_are_never_printed_with_a_server_or_with_why_it_did_not_start() {
         let config = Config {
             name: "github".to_owned(),
-            command: "godcode-no-such-program".to_owned(),
+            command: "codeeditor-no-such-program".to_owned(),
             args: vec!["--token=arg-s3cret".to_owned()],
             env: vec![("API_KEY".to_owned(), "env-s3cret".to_owned())],
             url: None,
@@ -1310,7 +1310,7 @@ lines.on('line', (line) => {
         let Err(why) = Server::start(&config, &std::env::temp_dir(), || {}) else {
             panic!("a program that does not exist started");
         };
-        assert!(why.starts_with("Cannot start godcode-no-such-program: "));
+        assert!(why.starts_with("Cannot start codeeditor-no-such-program: "));
         assert!(!why.contains("s3cret"), "{why}");
     }
 
@@ -1325,7 +1325,7 @@ lines.on('line', (line) => {
                 "params": {
                     "protocolVersion": "2025-06-18",
                     "capabilities": {},
-                    "clientInfo": { "name": "GodCode", "version": env!("CARGO_PKG_VERSION") },
+                    "clientInfo": { "name": "CodeEditor", "version": env!("CARGO_PKG_VERSION") },
                 },
             })
         );
@@ -1562,12 +1562,12 @@ lines.on('line', (line) => {
 
     #[test]
     fn a_program_that_leaves_at_once_has_failed_and_its_complaint_is_the_reason() {
-        let leaving = "process.stderr.write('fatal: bad key ' + process.env.GODCODE_MCP_KEY + '\\n');\nprocess.exitCode = 3;\n";
+        let leaving = "process.stderr.write('fatal: bad key ' + process.env.CODEEDITOR_MCP_KEY + '\\n');\nprocess.exitCode = 3;\n";
         let Some(file) = script("leaving", leaving) else {
             return;
         };
         let mut config = config("node", &[&file.to_string_lossy()]);
-        let key = ("GODCODE_MCP_KEY".to_owned(), "sk-s3cret-token".to_owned());
+        let key = ("CODEEDITOR_MCP_KEY".to_owned(), "sk-s3cret-token".to_owned());
         config.env.push(key);
         let mut server = Server::start(&config, &std::env::temp_dir(), || {}).expect("started");
         let call = server.call("echo", json!({}));

@@ -10,15 +10,15 @@ use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use crate::lite::{
     Color32, Context, Event, Id, Key, KeyboardShortcut, Modifiers, Pos2, Rect, ViewportCommand,
 };
-use godcode_core::check::{self, Problem, Severity};
-use godcode_core::git::{self, Change, Hunk};
-use godcode_core::markdown;
-use godcode_core::modal::{self, Ask, Stroke as Typed};
-use godcode_core::outline::{self, Symbol};
-use godcode_core::search::{self, Hit, Match};
-use godcode_core::syntax::Language;
-use godcode_core::{Decoded, Indent, LineEnding, complete, edit, format, fuzzy};
-use godcode_lsp::Event as ServerEvent;
+use codeeditor_core::check::{self, Problem, Severity};
+use codeeditor_core::git::{self, Change, Hunk};
+use codeeditor_core::markdown;
+use codeeditor_core::modal::{self, Ask, Stroke as Typed};
+use codeeditor_core::outline::{self, Symbol};
+use codeeditor_core::search::{self, Hit, Match};
+use codeeditor_core::syntax::Language;
+use codeeditor_core::{Decoded, Indent, LineEnding, complete, edit, format, fuzzy};
+use codeeditor_lsp::Event as ServerEvent;
 
 use crate::explorer::{self, Explorer};
 use crate::field::Hint;
@@ -1170,7 +1170,7 @@ fn hash_of(value: impl Hash) -> u64 {
 
 /// Where `problem` is underlined in `text`: the word at its place.
 fn squiggle(text: &str, problem: &Problem) -> editor::Squiggle {
-    let line_start = godcode_core::line_start(text, problem.line + 1);
+    let line_start = codeeditor_core::line_start(text, problem.line + 1);
     let line_len = text
         .chars()
         .skip(line_start)
@@ -1450,7 +1450,7 @@ enum Pick {
     Line(usize),
     Symbol(Symbol),
     /// A definition of the project, as the language server knows it.
-    Place(godcode_lsp::Named),
+    Place(codeeditor_lsp::Named),
 }
 
 enum PromptKind {
@@ -1825,7 +1825,7 @@ pub struct GodApp {
     /// starts, and the name.
     hovered: Option<(usize, String)>,
     /// The fixes offered for the line of the caret, and the one chosen.
-    fixes: Option<(Vec<godcode_lsp::Action>, usize)>,
+    fixes: Option<(Vec<codeeditor_lsp::Action>, usize)>,
     /// The call being written: its line, its signature, the chars of the argument typed.
     signature: Option<Call>,
     /// Line and column (from 1) of the start and of the end of the selection, and what
@@ -1836,10 +1836,10 @@ pub struct GodApp {
     /// The editor in front had the keyboard the last time it showed.
     editor_focused: bool,
     /// The definitions of the project last asked for by name, and that name.
-    project_symbols: Vec<godcode_lsp::Named>,
+    project_symbols: Vec<codeeditor_lsp::Named>,
     symbols_asked: String,
     /// The completions of the language server last offered: one picked may add an import.
-    served: Vec<godcode_lsp::Item>,
+    served: Vec<codeeditor_lsp::Item>,
     /// The tab of the editor on the left, of the one on the right when the view is
     /// split, and which of the two has the keyboard.
     left: u64,
@@ -1944,13 +1944,13 @@ pub struct GodApp {
     socket_said: String,
     socket_typed: String,
     /// The program being debugged, and whether it is stopped.
-    debug: Option<godcode_lsp::dap::Session>,
+    debug: Option<codeeditor_lsp::dap::Session>,
     debug_stopped: bool,
     /// Where it is stopped: the calls, the variables of one of them, the file and line.
-    frames: Vec<godcode_lsp::dap::Frame>,
-    variables: Vec<godcode_lsp::dap::Variable>,
+    frames: Vec<codeeditor_lsp::dap::Frame>,
+    variables: Vec<codeeditor_lsp::dap::Variable>,
     /// The parts of the variables that were opened, by the reference of each.
-    parts: std::collections::HashMap<u64, Vec<godcode_lsp::dap::Variable>>,
+    parts: std::collections::HashMap<u64, Vec<codeeditor_lsp::dap::Variable>>,
     /// The expressions watched, each with what it was last worth; and the one being typed.
     watches: Vec<(String, String)>,
     watch_typed: String,
@@ -1998,7 +1998,7 @@ pub struct GodApp {
     test_single: bool,
     /// The lines the tests ran, file by file, as the last report read says; empty when
     /// they are not shown.
-    coverage: Vec<godcode_core::coverage::FileCoverage>,
+    coverage: Vec<codeeditor_core::coverage::FileCoverage>,
     /// The environment whose values fill the requests of `.http` files, by its name; and
     /// the ones to pick from, with the one chosen.
     environment: Option<String>,
@@ -2397,7 +2397,7 @@ impl GodApp {
         };
         if bytes.starts_with(b"SQLite format 3\0") {
             // Not a text: it is looked into, no tab holds it.
-            match godcode_core::sqlite::Database::open(bytes) {
+            match codeeditor_core::sqlite::Database::open(bytes) {
                 Ok(database) => {
                     let log = PathBuf::from(format!("{}-wal", path.display()));
                     let behind = database.uses_wal()
@@ -2421,7 +2421,7 @@ impl GodApp {
             }
             return false;
         }
-        let Some(decoded) = godcode_core::decode(&bytes) else {
+        let Some(decoded) = codeeditor_core::decode(&bytes) else {
             self.toasts
                 .error(format!("{name} is not a UTF-8 text file"));
             return false;
@@ -2555,7 +2555,7 @@ impl GodApp {
         let Some(tab) = self.tabs.get(index) else {
             return false;
         };
-        let bytes = godcode_core::encode(&tab.text, tab.ending, tab.bom);
+        let bytes = codeeditor_core::encode(&tab.text, tab.ending, tab.bom);
         if let Err(err) = platform::write_atomic(&path, &bytes) {
             self.toasts.error(err);
             return false;
@@ -2695,8 +2695,8 @@ impl GodApp {
         if self.current_match().is_some()
             && let Some(tab) = self.tabs.get_mut(self.active)
         {
-            let start = godcode_core::byte_index(&tab.text, tab.selection.start);
-            let end = godcode_core::byte_index(&tab.text, tab.selection.end);
+            let start = codeeditor_core::byte_index(&tab.text, tab.selection.start);
+            let end = codeeditor_core::byte_index(&tab.text, tab.selection.end);
             let find = &self.find;
             let with = search::expand(
                 &tab.text[start..end],
@@ -3121,7 +3121,7 @@ impl GodApp {
             .and_then(|path| tools::run_command(language, path));
         let Some(command) = command else {
             self.toasts
-                .error(format!("GodCode does not know how to run {language} files"));
+                .error(format!("CodeEditor does not know how to run {language} files"));
             return;
         };
         self.show_terminal(ctx);
@@ -3657,7 +3657,7 @@ impl GodApp {
                 .as_deref()
                 .filter(|_| tab.media.is_none())
                 .and_then(|path| std::fs::read(path).ok());
-            let Some(decoded) = read.and_then(|bytes| godcode_core::decode(&bytes)) else {
+            let Some(decoded) = read.and_then(|bytes| codeeditor_core::decode(&bytes)) else {
                 continue;
             };
             let on_disk = hash_of(&decoded.text);
@@ -3835,7 +3835,7 @@ impl GodApp {
         });
         let wake = ctx.clone();
         let wake = move || wake.request_repaint();
-        match godcode_lsp::dap::Session::start(program, &args, launch, breakpoints.collect(), wake)
+        match codeeditor_lsp::dap::Session::start(program, &args, launch, breakpoints.collect(), wake)
         {
             Ok(session) => {
                 self.debug = Some(session);
@@ -3851,7 +3851,7 @@ impl GodApp {
 
     /// Take in what the debugger said.
     fn poll_debug(&mut self, ctx: &Context) {
-        use godcode_lsp::dap::Event;
+        use codeeditor_lsp::dap::Event;
         let Some(session) = &mut self.debug else {
             return;
         };
@@ -3872,7 +3872,7 @@ impl GodApp {
                         if self.open_file(ctx, &path)
                             && let Some(tab) = self.tabs.get_mut(self.active)
                         {
-                            let start = godcode_core::line_start(&tab.text, line + 1);
+                            let start = codeeditor_core::line_start(&tab.text, line + 1);
                             tab.select(ctx, start..start);
                         }
                         self.debug_at = Some((path, line));
@@ -4007,14 +4007,14 @@ impl GodApp {
             let mut reports = tools::COVERAGE_REPORTS.iter();
             reports.find_map(|name| std::fs::read_to_string(root.join(name)).ok())
         });
-        self.coverage = read.map_or_else(Vec::new, |report| godcode_core::coverage::read(&report));
+        self.coverage = read.map_or_else(Vec::new, |report| codeeditor_core::coverage::read(&report));
         if self.coverage.is_empty() {
             self.toasts.error(
                 "No coverage report found (lcov.info, coverage/lcov.info, coverage.out): \
                  Run Tests with Coverage writes one",
             );
         } else {
-            let percent = godcode_core::coverage::total_percent(&self.coverage);
+            let percent = codeeditor_core::coverage::total_percent(&self.coverage);
             self.toasts
                 .success(format!("{percent:.0}% of the lines ran in the tests"));
         }
@@ -4022,13 +4022,13 @@ impl GodApp {
 
     /// The environments written for the requests of the file in front: in
     /// `http-client.env.json` beside it, or else at the root of the folder.
-    fn http_environments(&self) -> Vec<godcode_core::http::Environment> {
+    fn http_environments(&self) -> Vec<codeeditor_core::http::Environment> {
         let front = self.tabs.get(self.active);
         let beside = front.and_then(|tab| Some(tab.path.as_deref()?.parent()?.to_path_buf()));
         let folders = beside.into_iter().chain(self.folder());
         let mut written = folders
             .filter_map(|folder| std::fs::read_to_string(folder.join("http-client.env.json")).ok());
-        let read = |json: String| godcode_core::http::environments(&json);
+        let read = |json: String| codeeditor_core::http::environments(&json);
         written.next().map_or_else(Vec::new, read)
     }
 
@@ -4037,7 +4037,7 @@ impl GodApp {
     fn env_values(&self) -> Vec<(String, String)> {
         let file = self.run_root().zip(self.env_file.as_ref());
         let written = file.and_then(|(root, name)| std::fs::read_to_string(root.join(name)).ok());
-        written.map_or_else(Vec::new, |text| godcode_core::dotenv::values(&text))
+        written.map_or_else(Vec::new, |text| codeeditor_core::dotenv::values(&text))
     }
 
     /// Run the command `command` of the plugin `plugin` on what is selected in the file
@@ -4061,11 +4061,11 @@ impl GodApp {
         let bytes = match chars.is_empty() {
             true => 0..text.len(),
             false => {
-                let place = |at| godcode_core::byte_index(text, at);
+                let place = |at| codeeditor_core::byte_index(text, at);
                 place(chars.start)..place(chars.end)
             }
         };
-        let (line, column) = godcode_core::line_col(text, end);
+        let (line, column) = codeeditor_core::line_col(text, end);
         let context = crate::plugins::Context {
             file: front.map(|tab| tab.name.as_str()),
             language: front.map_or("", |tab| tab.language.name),
@@ -4094,7 +4094,7 @@ impl GodApp {
                 }
             }
             (Kind::Insert, Some(tab)) => {
-                let at = godcode_core::byte_index(&tab.text, end);
+                let at = codeeditor_core::byte_index(&tab.text, end);
                 tab.text.insert_str(at, &outcome.text);
                 tab.touched();
             }
@@ -4231,7 +4231,7 @@ impl GodApp {
             return;
         }
         let at = tab.selection.end;
-        let (before, after) = tab.text.split_at(godcode_core::byte_index(&tab.text, at));
+        let (before, after) = tab.text.split_at(codeeditor_core::byte_index(&tab.text, at));
         let (before, after) = (before.to_owned(), after.to_owned());
         let (name, language) = (tab.name.clone(), tab.language.name);
         let settings = crate::assistant::Settings {
@@ -4300,7 +4300,7 @@ impl GodApp {
             return;
         };
         if ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Tab)) {
-            let place = godcode_core::byte_index(&tab.text, ghost.at);
+            let place = codeeditor_core::byte_index(&tab.text, ghost.at);
             tab.text.insert_str(place, &ghost.text);
             tab.touched();
             let end = ghost.at + ghost.text.chars().count();
@@ -4801,13 +4801,13 @@ impl GodApp {
         };
         let carets = tab.view.extra.iter().copied().chain([tab.selection.start]);
         let edge = if below { carets.max() } else { carets.min() };
-        let (line, column) = godcode_core::line_col(&tab.text, edge.unwrap_or(0));
+        let (line, column) = codeeditor_core::line_col(&tab.text, edge.unwrap_or(0));
         let lines = tab.text.split('\n').count();
         let target = if below { line + 1 } else { line - 1 };
         if target == 0 || target > lines {
             return;
         }
-        let start = godcode_core::line_start(&tab.text, target);
+        let start = codeeditor_core::line_start(&tab.text, target);
         let length = tab
             .text
             .chars()
@@ -4849,7 +4849,7 @@ impl GodApp {
         let values = environments
             .find(|(name, _)| Some(name) == chosen)
             .map_or_else(Vec::new, |(_, values)| values);
-        let request = godcode_core::http::request_in(&tab.text, self.caret_line, &values);
+        let request = codeeditor_core::http::request_in(&tab.text, self.caret_line, &values);
         let Some(request) = request else {
             self.toasts
                 .error("No request here: write a line such as GET https://example.com");
@@ -4890,13 +4890,13 @@ impl GodApp {
             .iter()
             .find(|tab| tab.path.as_deref() == Some(path));
         open.map(|tab| tab.text.clone())
-            .or_else(|| Some(godcode_core::decode(&std::fs::read(path).ok()?)?.text))
+            .or_else(|| Some(codeeditor_core::decode(&std::fs::read(path).ok()?)?.text))
             .unwrap_or_default()
     }
 
     /// Make the changes a language server asks for: in the editors of the open files, on
     /// disk for the others. Returns how many files changed.
-    fn apply_edits(&mut self, ctx: &Context, files: &[godcode_lsp::FileEdits]) -> usize {
+    fn apply_edits(&mut self, ctx: &Context, files: &[codeeditor_lsp::FileEdits]) -> usize {
         // All of it or nothing: half a change (code taken out of a file, not put in the
         // other) is worse than none.
         let is_open = |path: &Path| {
@@ -4937,7 +4937,7 @@ impl GodApp {
                 continue;
             };
             let text = servers::rewritten(&decoded.text, &file.edits);
-            let bytes = godcode_core::encode(&text, decoded.ending, decoded.bom);
+            let bytes = codeeditor_core::encode(&text, decoded.ending, decoded.bom);
             if text != decoded.text {
                 match platform::write_atomic(path, &bytes) {
                     Ok(()) => changed += 1,
@@ -5199,7 +5199,7 @@ impl GodApp {
         self.active = index;
         self.home = false;
         let tab = &mut self.tabs[index];
-        let line_start = godcode_core::line_start(&tab.text, line + 1);
+        let line_start = codeeditor_core::line_start(&tab.text, line + 1);
         let content: String = tab
             .text
             .chars()
@@ -5286,12 +5286,12 @@ impl GodApp {
         if formatted == tab.text {
             return Ok(None);
         }
-        let line = godcode_core::line_col(&tab.text, tab.selection.start).0;
+        let line = codeeditor_core::line_col(&tab.text, tab.selection.start).0;
         let before = tab.text.lines().count();
         tab.text = formatted;
         tab.indent = Indent::detect(&tab.text);
         tab.touched();
-        let caret = godcode_core::line_start(&tab.text, line);
+        let caret = codeeditor_core::line_start(&tab.text, line);
         tab.select(ctx, caret..caret);
         Ok(Some((before, tab.text.lines().count())))
     }
@@ -5365,10 +5365,10 @@ impl GodApp {
         // Where the caret is, found again only when it or the text moved.
         let at = (tab.id, tab.revision, tab.selection.clone());
         if self.caret_place.0 != at {
-            let start = godcode_core::line_col(&tab.text, tab.selection.start);
+            let start = codeeditor_core::line_col(&tab.text, tab.selection.start);
             let end = match tab.selection.is_empty() {
                 true => start,
-                false => godcode_core::line_col(&tab.text, tab.selection.end),
+                false => codeeditor_core::line_col(&tab.text, tab.selection.end),
             };
             self.caret_place = (at, start, end);
         }
@@ -5680,7 +5680,7 @@ impl GodApp {
                 let found = self
                     .tabs
                     .get(self.active)
-                    .and_then(|tab| Some((tab.id, godcode_core::merge::from_markers(&tab.text)?)));
+                    .and_then(|tab| Some((tab.id, codeeditor_core::merge::from_markers(&tab.text)?)));
                 match found {
                     Some((tab, parts)) => {
                         let choices = vec![None; parts.len()];
@@ -5938,7 +5938,7 @@ impl GodApp {
                 let names: Vec<String> = names
                     .filter_map(|entry| entry.file_name().into_string().ok())
                     .collect();
-                let files = godcode_core::dotenv::files(&names);
+                let files = codeeditor_core::dotenv::files(&names);
                 if files.is_empty() {
                     self.toasts.error("No .env file in this folder");
                 } else {
@@ -6009,7 +6009,7 @@ impl GodApp {
                     let mut files = tools::COMPOSE_FILES.iter();
                     files.find_map(|name| std::fs::read_to_string(root.join(name)).ok())
                 });
-                let services = written.map(|text| godcode_core::docker::services(&text));
+                let services = written.map(|text| codeeditor_core::docker::services(&text));
                 self.docker = Some(Docker {
                     services: services.unwrap_or_default(),
                     ..Docker::default()
@@ -6729,7 +6729,7 @@ impl GodApp {
         // its list was made for, and fails on any other.
         let edits = self.servers.accepted(&path, &item);
         if !edits.is_empty() {
-            self.apply_edits(ctx, &[godcode_lsp::FileEdits { path, edits }]);
+            self.apply_edits(ctx, &[codeeditor_lsp::FileEdits { path, edits }]);
         }
     }
 
@@ -6889,7 +6889,7 @@ impl GodApp {
                 if is_file {
                     use std::io::Write;
                     let mut file = std::fs::File::create_new(&path).map_err(failed)?;
-                    let starter = godcode_core::project::starter(name);
+                    let starter = codeeditor_core::project::starter(name);
                     file.write_all(starter.as_bytes()).map_err(failed)?;
                     return Ok(Some(path));
                 }
@@ -6997,7 +6997,7 @@ fn file_name(path: &Path) -> String {
 /// Set or remove the breakpoint of a line of `tab`, and tell the debugger when one runs.
 fn toggle_breakpoint_of(
     tab: &mut Tab,
-    session: &mut Option<godcode_lsp::dap::Session>,
+    session: &mut Option<codeeditor_lsp::dap::Session>,
     line: usize,
 ) {
     match tab.breakpoints.iter().position(|set| *set == line) {
@@ -7038,7 +7038,7 @@ fn move_stops(
 }
 
 /// The places the debugger stops at in `tab`, each with its condition when it has one.
-fn stops_of(tab: &Tab) -> Vec<godcode_lsp::dap::Stop> {
+fn stops_of(tab: &Tab) -> Vec<codeeditor_lsp::dap::Stop> {
     let stops = tab.breakpoints.iter();
     stops
         .map(|line| (*line, tab.conditions.get(line).cloned()))
@@ -7089,7 +7089,7 @@ fn rows_between(old: &str, new: &str) -> Vec<git::Row> {
     let mut rows = Vec::new();
     let (mut left, mut right) = (0, 0);
     let ends = std::iter::once((was.len()..was.len(), now.len()..now.len()));
-    let edits = godcode_core::merge::diff(old, new).into_iter();
+    let edits = codeeditor_core::merge::diff(old, new).into_iter();
     for (old, new) in edits.map(|edit| (edit.old, edit.new)).chain(ends) {
         // What stands between two changes is the same on both sides.
         while left < old.start.min(was.len()) {
@@ -7227,8 +7227,8 @@ struct Postgres {
 /// (what a command printed, the containers, the images).
 #[derive(Default)]
 struct Docker {
-    containers: Vec<godcode_core::docker::Container>,
-    images: Vec<godcode_core::docker::Image>,
+    containers: Vec<codeeditor_core::docker::Container>,
+    images: Vec<codeeditor_core::docker::Image>,
     said: String,
     asking: Option<Receiver<(String, String, String)>>,
     /// The services of the compose file of the folder.
@@ -7239,9 +7239,9 @@ struct Docker {
 struct Merging {
     /// The tab the result goes to.
     tab: u64,
-    parts: Vec<godcode_core::merge::Part>,
+    parts: Vec<codeeditor_core::merge::Part>,
     /// What was chosen for each conflict, in their order.
-    choices: Vec<Option<godcode_core::merge::Choice>>,
+    choices: Vec<Option<codeeditor_core::merge::Choice>>,
 }
 
 /// What can show beside the editor and under it, in the order layouts are written with.
@@ -7325,19 +7325,19 @@ const DATABASE_CELL: usize = 120;
 /// A SQLite file being looked into: one page of one of its tables.
 struct Browsing {
     name: String,
-    database: godcode_core::sqlite::Database,
+    database: codeeditor_core::sqlite::Database,
     table: usize,
     page: usize,
     /// How many rows the table has, and those of the page.
     count: usize,
-    rows: Vec<Vec<godcode_core::sqlite::Value>>,
+    rows: Vec<Vec<codeeditor_core::sqlite::Value>>,
     /// Why the table could not be read.
     error: Option<String>,
     /// Its write-ahead log holds changes that are not read here.
     behind: bool,
     /// The question written for it, and what the last one asked answered.
     asked: String,
-    answer: Option<Result<godcode_core::sql::Answer, String>>,
+    answer: Option<Result<codeeditor_core::sql::Answer, String>>,
 }
 
 impl Browsing {
@@ -7588,7 +7588,7 @@ fn symbol_icon(kind: &str) -> (&'static str, Color32) {
 /// is there but is not text that can be read.
 fn text_on_disk(path: &Path) -> Option<Decoded> {
     match std::fs::read(path) {
-        Ok(bytes) => godcode_core::decode(&bytes),
+        Ok(bytes) => codeeditor_core::decode(&bytes),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Some(Decoded {
             text: String::new(),
             ending: LineEnding::Lf,
@@ -7633,7 +7633,7 @@ mod tests {
 
     #[test]
     fn the_tests_of_a_project_are_found_file_by_file() {
-        let root = std::env::temp_dir().join(format!("godcode-tests-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("codeeditor-tests-{}", std::process::id()));
         std::fs::create_dir_all(root.join("src")).expect("folder");
         std::fs::write(
             root.join("src/sum.rs"),
@@ -7749,7 +7749,7 @@ mod tests {
 
     #[test]
     fn a_file_a_server_changes_may_not_exist_yet() {
-        let folder = std::env::temp_dir().join(format!("godcode-edits-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("codeeditor-edits-{}", std::process::id()));
         std::fs::create_dir_all(&folder).expect("folder");
         let missing = text_on_disk(&folder.join("new.ts")).expect("an empty text");
         assert_eq!((missing.text.as_str(), missing.bom), ("", false));

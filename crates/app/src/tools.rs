@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::lite::Color32;
-use godcode_core::syntax::Language;
+use codeeditor_core::syntax::Language;
 
 use crate::icon;
 
@@ -177,7 +177,7 @@ pub fn check(checker: &Checker) -> Result<String, String> {
 }
 
 /// Where a project keeps the commands it runs, by name: a JSON object, from its root.
-pub const RUN_FILE: &str = ".godcode/run.json";
+pub const RUN_FILE: &str = ".codeeditor/run.json";
 
 /// `command` with what stands for the file in front (`${file}`, `${fileName}`) and for
 /// the project (`${folder}`) written in. A path with spaces is quoted.
@@ -324,7 +324,7 @@ fn own_tasks(root: &Path) -> Vec<(String, String)> {
 }
 
 /// Send `request` with curl and return what came back, headers first.
-pub fn send(request: &godcode_core::http::Request) -> Result<String, String> {
+pub fn send(request: &codeeditor_core::http::Request) -> Result<String, String> {
     let mut command = Command::new("curl");
     command.args([
         "-sS",
@@ -353,7 +353,7 @@ pub fn send(request: &godcode_core::http::Request) -> Result<String, String> {
     let (head, body) = received.split_once("\n\n").unwrap_or((&received, ""));
     let json = body.trim_start().starts_with(['{', '[']);
     let body = match Language::named("JSON").filter(|_| json) {
-        Some(language) => godcode_core::format::format(body, language, "  "),
+        Some(language) => codeeditor_core::format::format(body, language, "  "),
         None => body.to_owned(),
     };
     Ok(format!("{head}\n\n{body}"))
@@ -714,8 +714,8 @@ mod tests {
 
     #[test]
     fn a_project_runs_the_commands_it_wrote_down() {
-        let root = std::env::temp_dir().join(format!("godcode-run-{}", std::process::id()));
-        std::fs::create_dir_all(root.join(".godcode")).expect("folder");
+        let root = std::env::temp_dir().join(format!("codeeditor-run-{}", std::process::id()));
+        std::fs::create_dir_all(root.join(".codeeditor")).expect("folder");
         std::fs::write(
             root.join(RUN_FILE),
             "{ \"Serve\": \"npm run dev -- --port 3000\", \"Bad\": 3 }",
@@ -800,7 +800,7 @@ mod tests {
 
     #[test]
     fn the_tasks_of_the_projects_inside_a_project_are_listed_with_its_own() {
-        let root = std::env::temp_dir().join(format!("godcode-mono-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("codeeditor-mono-{}", std::process::id()));
         let web = root.join("packages").join("web");
         for folder in [
             &web,

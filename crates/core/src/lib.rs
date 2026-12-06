@@ -1,4 +1,4 @@
-//! GodCode editing logic: syntax colours, text edits, search and fuzzy matching.
+//! CodeEditor editing logic: syntax colours, text edits, search and fuzzy matching.
 //!
 //! Text in memory always uses `\n` line ends; positions handed to the editor are char indices.
 

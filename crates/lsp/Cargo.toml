@@ -1,6 +1,6 @@
 [package]
-name = "godcode-lsp"
-description = "GodCode client of the Language Server Protocol"
+name = "codeeditor-lsp"
+description = "CodeEditor client of the Language Server Protocol"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

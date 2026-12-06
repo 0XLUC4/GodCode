@@ -4184,7 +4184,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "a measure: cargo test --release -p godcode-core a_big_file -- --ignored --nocapture"]
+    #[ignore = "a measure: cargo test --release -p codeeditor-core a_big_file -- --ignored --nocapture"]
     fn a_big_file_is_completed_in_a_few_milliseconds() {
         let language = Language::of(Path::new("a.rs"));
         let file = big_file(2 * 1024 * 1024);

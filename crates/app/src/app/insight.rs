@@ -4,10 +4,10 @@
 
 use std::collections::HashMap;
 
-use godcode_core::mock::{self, MockServer, Route};
-use godcode_core::ports::{self, Listener};
-use godcode_core::secrets;
-use godcode_core::xray::{self, Dependency, Registry};
+use codeeditor_core::mock::{self, MockServer, Route};
+use codeeditor_core::ports::{self, Listener};
+use codeeditor_core::secrets;
+use codeeditor_core::xray::{self, Dependency, Registry};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, ClickEvent, Div, FontWeight, InteractiveElement as _, IntoElement,
@@ -138,7 +138,7 @@ fn read_text(path: &Path) -> Option<String> {
     if size > READ_LIMIT {
         return None;
     }
-    Some(godcode_core::decode(&std::fs::read(path).ok()?)?.text)
+    Some(codeeditor_core::decode(&std::fs::read(path).ok()?)?.text)
 }
 
 fn leaks_in(shown: &str, path: &Path, text: &str) -> Vec<Leak> {
@@ -263,7 +263,7 @@ impl GodApp {
             && leak.line > 0
             && let Some(tab) = self.tabs.get_mut(self.active)
         {
-            let start = godcode_core::line_start(&tab.text, leak.line);
+            let start = codeeditor_core::line_start(&tab.text, leak.line);
             tab.select(ctx, start..start);
         }
     }

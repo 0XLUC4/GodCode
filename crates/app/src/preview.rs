@@ -3,8 +3,8 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use godcode_core::markdown::{self, Block, Placed, Span};
-use godcode_core::syntax::{self, Language};
+use codeeditor_core::markdown::{self, Block, Placed, Span};
+use codeeditor_core::syntax::{self, Language};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 

@@ -365,7 +365,7 @@ mod tests {
 
     #[test]
     fn folders_are_walked_and_searched() {
-        let root = std::env::temp_dir().join(format!("godcode-search-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("codeeditor-search-{}", std::process::id()));
         let nested = root.join("src");
         std::fs::create_dir_all(&nested).expect("folder");
         std::fs::create_dir_all(root.join("target")).expect("folder");

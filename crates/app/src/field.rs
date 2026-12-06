@@ -12,7 +12,7 @@ use std::hash::{Hash, Hasher};
 use std::ops::Range;
 use std::sync::Arc;
 
-use godcode_core::syntax::{self, Language, Span};
+use codeeditor_core::syntax::{self, Language, Span};
 use gpui_kit::ShapedLine;
 
 use crate::lite::{Color32, Context, Event, Id, Key, Modifiers, Pos2, Rect, Vec2, pos2, vec2};
@@ -1416,7 +1416,7 @@ impl Caret {
 }
 
 fn byte(text: &str, index: usize) -> usize {
-    godcode_core::byte_index(text, index)
+    codeeditor_core::byte_index(text, index)
 }
 
 /// The chars the line of `index` starts and ends at.
@@ -2486,7 +2486,7 @@ mod tests {
         assert_eq!(vertical(text, 7, true, Some(8)), 13);
     }
 
-    /// What a keystroke costs in a big file. `cargo test --release -p godcode big -- --ignored
+    /// What a keystroke costs in a big file. `cargo test --release -p codeeditor big -- --ignored
     /// --nocapture`.
     #[test]
     #[ignore = "a measure, not a check"]
@@ -3005,7 +3005,7 @@ fn a() {
     }
 
     /// What a keystroke costs in a big coloured file, read through and followed.
-    /// `cargo test -p godcode --release -- --ignored keystroke --nocapture`.
+    /// `cargo test -p codeeditor --release -- --ignored keystroke --nocapture`.
     #[test]
     #[ignore = "a measure, not a check"]
     fn a_keystroke_in_a_big_coloured_file_is_measured() {

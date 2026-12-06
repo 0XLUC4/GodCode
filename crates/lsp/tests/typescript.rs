@@ -1,11 +1,11 @@
 //! The client against a real server. Ignored by default: it needs
 //! `typescript-language-server` (`npm install -g typescript-language-server typescript@5`),
-//! or its path in `GODCODE_TS_SERVER`. Run with `cargo test -p godcode-lsp -- --ignored`.
+//! or its path in `CODEEDITOR_TS_SERVER`. Run with `cargo test -p codeeditor-lsp -- --ignored`.
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use godcode_lsp::{Event, FoldKind, Server};
+use codeeditor_lsp::{Event, FoldKind, Server};
 
 /// Ask again until the server, once it has read the project, gives an answer worth keeping.
 fn until<T>(
@@ -32,9 +32,9 @@ fn until<T>(
     panic!("no answer from the server");
 }
 
-/// The server to run: the one named in `GODCODE_TS_SERVER`, or the one installed.
+/// The server to run: the one named in `CODEEDITOR_TS_SERVER`, or the one installed.
 fn program() -> String {
-    std::env::var("GODCODE_TS_SERVER").unwrap_or_else(|_| {
+    std::env::var("CODEEDITOR_TS_SERVER").unwrap_or_else(|_| {
         let name = "typescript-language-server";
         if cfg!(windows) {
             format!("{name}.cmd")
@@ -46,7 +46,7 @@ fn program() -> String {
 
 /// An empty folder for a project, named as the server will name it: it follows links.
 fn folder(name: &str) -> PathBuf {
-    let root = std::env::temp_dir().join(format!("godcode-lsp-{name}-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("codeeditor-lsp-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&root).expect("folder");
     let root = root.canonicalize().expect("folder");
     PathBuf::from(root.to_string_lossy().trim_start_matches(r"\\?\"))
@@ -307,7 +307,7 @@ fn a_real_server_says_what_folds() {
 }
 
 /// The changes the server asks for within a few seconds.
-fn edits_asked(server: &mut Server) -> Vec<godcode_lsp::FileEdits> {
+fn edits_asked(server: &mut Server) -> Vec<codeeditor_lsp::FileEdits> {
     let deadline = Instant::now() + Duration::from_secs(10);
     while Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(50));

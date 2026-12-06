@@ -1,4 +1,4 @@
-//! Where GodCode keeps its settings: a folder of the user, and in it the values of the app
+//! Where CodeEditor keeps its settings: a folder of the user, and in it the values of the app
 //! by name (`settings.json`).
 //!
 //! The folder is the one the first versions used, so nothing set there is lost; their

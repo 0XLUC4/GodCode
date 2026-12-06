@@ -3,8 +3,8 @@
 use std::ops::Range;
 use std::path::PathBuf;
 
-use godcode_core::git::State;
-use godcode_core::search::Hit;
+use codeeditor_core::git::State;
+use codeeditor_core::search::Hit;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::scroll::Scrollbar;
 use gpui_kit::component::spinner::Spinner;
@@ -636,7 +636,7 @@ impl GodApp {
         self.record_jump();
         let ctx = self.ctx.clone();
         if let Some(tab) = self.tabs.get_mut(self.active) {
-            let start = godcode_core::line_start(&tab.text, line + 1);
+            let start = codeeditor_core::line_start(&tab.text, line + 1);
             tab.select(&ctx, start..start);
         }
     }

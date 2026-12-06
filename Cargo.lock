@@ -2332,11 +2332,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "godcode"
+name = "codeeditor"
 version = "1.7.0"
 dependencies = [
- "godcode-core",
- "godcode-lsp",
+ "codeeditor-core",
+ "codeeditor-lsp",
  "gpui-kit",
  "image",
  "log",
@@ -2352,7 +2352,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "godcode-core"
+name = "codeeditor-core"
 version = "1.7.0"
 dependencies = [
  "md-5",
@@ -2363,7 +2363,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "godcode-lsp"
+name = "codeeditor-lsp"
 version = "1.7.0"
 dependencies = [
  "serde_json",

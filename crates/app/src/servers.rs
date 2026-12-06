@@ -6,7 +6,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use crate::lite::Context;
-use godcode_lsp::{Edit, Event, Server};
+use codeeditor_lsp::{Edit, Event, Server};
 
 use crate::field::Hint;
 
@@ -119,7 +119,7 @@ fn language_id(language: &str, path: &Path) -> String {
 /// Line (from 0) and UTF-16 column of the char at `index` of `text`: a place as the
 /// protocol gives it.
 pub fn position(text: &str, index: usize) -> (usize, usize) {
-    let before = &text[..godcode_core::byte_index(text, index)];
+    let before = &text[..codeeditor_core::byte_index(text, index)];
     let line = before.rsplit('\n').next().unwrap_or("");
     (before.matches('\n').count(), line.encode_utf16().count())
 }
@@ -127,7 +127,7 @@ pub fn position(text: &str, index: usize) -> (usize, usize) {
 /// The reverse of [`position`]: the char at a line and a UTF-16 column, with its column
 /// in chars.
 pub fn index_of(text: &str, line: usize, column: usize) -> (usize, usize) {
-    let start = godcode_core::line_start(text, line + 1);
+    let start = codeeditor_core::line_start(text, line + 1);
     let mut units = 0;
     let chars = text
         .chars()
@@ -143,7 +143,7 @@ pub fn index_of(text: &str, line: usize, column: usize) -> (usize, usize) {
 /// `text` once `edits` are made in it.
 pub fn rewritten(text: &str, edits: &[Edit]) -> String {
     let byte = |(line, column): (usize, usize)| {
-        godcode_core::byte_index(text, index_of(text, line, column).0)
+        codeeditor_core::byte_index(text, index_of(text, line, column).0)
     };
     let mut ranges: Vec<(usize, usize, &str)> = edits
         .iter()
@@ -176,7 +176,7 @@ pub fn moved(text: &str, edits: &[Edit], caret: usize) -> usize {
 
 /// The hints of a server, sorted by line, placed in `text`: their columns counted in chars.
 /// The text is read through once, however many they are.
-pub fn placed(text: &str, hints: Vec<godcode_lsp::Hint>) -> Vec<Hint> {
+pub fn placed(text: &str, hints: Vec<codeeditor_lsp::Hint>) -> Vec<Hint> {
     let mut lines = text.split('\n').enumerate().peekable();
     let placed = hints.into_iter().filter_map(|hint| {
         while lines.next_if(|(line, _)| *line < hint.line).is_some() {}
@@ -416,7 +416,7 @@ impl Servers {
     pub fn folds(&mut self, path: &Path, revision: u64) -> Option<u64> {
         let mut running = self.running.iter_mut();
         let serving = running.find(|running| running.sent.get(path) == Some(&revision))?;
-        let able = |server: &&mut godcode_lsp::Server| server.can("foldingRangeProvider");
+        let able = |server: &&mut codeeditor_lsp::Server| server.can("foldingRangeProvider");
         Some(Some(&mut serving.server).filter(able)?.folds(path))
     }
 
@@ -432,13 +432,13 @@ impl Servers {
 
     /// A completion of the server was picked in `path`: what else it changes there, as far
     /// as it is known already.
-    pub fn accepted(&mut self, path: &Path, item: &godcode_lsp::Item) -> Vec<Edit> {
+    pub fn accepted(&mut self, path: &Path, item: &codeeditor_lsp::Item) -> Vec<Edit> {
         self.of(path)
             .map_or_else(Vec::new, |server| server.accepted(path, item))
     }
 
     /// Have the server of `path` do what is left of an action once its edits are made.
-    pub fn carry_out(&mut self, path: &Path, action: &godcode_lsp::Action) {
+    pub fn carry_out(&mut self, path: &Path, action: &codeeditor_lsp::Action) {
         if let Some(server) = self.of(path) {
             server.carry_out(action);
         }
@@ -500,7 +500,7 @@ mod tests {
         );
         assert_eq!(language_id("Rust", Path::new("a.rs")), "rust");
         // Hints are placed the same way; one on a line the text does not have is left out.
-        let hint = |line, column| godcode_lsp::Hint {
+        let hint = |line, column| codeeditor_lsp::Hint {
             line,
             column,
             label: ":".to_owned(),

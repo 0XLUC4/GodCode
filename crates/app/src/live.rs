@@ -8,10 +8,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Asked for by the pages to know when to reload.
-const VERSION_PATH: &str = "/__godcode_live";
+const VERSION_PATH: &str = "/__codeeditor_live";
 /// Added to every page: it reloads when the version it is told changes.
 const RELOADER: &str = "<script>(()=>{let seen;setInterval(async()=>{try{const now=await(await \
-                        fetch('/__godcode_live')).text();if(seen===undefined)seen=now;else \
+                        fetch('/__codeeditor_live')).text();if(seen===undefined)seen=now;else \
                         if(now!==seen)location.reload()}catch(e){}},500)})()</script>";
 
 /// A folder being served.
@@ -170,7 +170,7 @@ mod tests {
     #[test]
     fn a_folder_is_served_and_pages_are_told_to_reload() {
         use std::io::Read as _;
-        let root = std::env::temp_dir().join(format!("godcode-live-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("codeeditor-live-{}", std::process::id()));
         std::fs::create_dir_all(&root).expect("folder");
         std::fs::write(root.join("index.html"), "<h1>hi</h1>").expect("page");
         let live = Live::start(root.clone()).expect("server");
@@ -183,7 +183,7 @@ mod tests {
         };
         let page = fetch("/");
         assert!(page.starts_with("HTTP/1.1 200 OK"), "{page}");
-        assert!(page.contains("<h1>hi</h1>") && page.contains("__godcode_live"));
+        assert!(page.contains("<h1>hi</h1>") && page.contains("__codeeditor_live"));
         assert!(fetch("/missing.css").starts_with("HTTP/1.1 404"));
         assert!(fetch("/../x").starts_with("HTTP/1.1 404"));
         assert!(fetch(VERSION_PATH).ends_with("\r\n\r\n0"));

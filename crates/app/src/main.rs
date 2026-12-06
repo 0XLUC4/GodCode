@@ -1,4 +1,4 @@
-//! GodCode: desktop entry point.
+//! CodeEditor: desktop entry point.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod agents;
@@ -29,11 +29,11 @@ mod window;
 
 use gpui_kit::*;
 
-pub const APP_NAME: &str = "GodCode";
+pub const APP_NAME: &str = "CodeEditor";
 const MIN_SIZE: (f32, f32) = (760.0, 480.0);
 
 /// Writes what GPUI and the other crates log to stderr: warnings and errors, or more
-/// with `GODCODE_LOG`.
+/// with `CODEEDITOR_LOG`.
 struct StderrLog;
 
 impl log::Log for StderrLog {
@@ -52,10 +52,10 @@ impl log::Log for StderrLog {
 
 /// A `GPUI_DISABLE_DIRECT_COMPOSITION` inherited from the terminal of another GPUI app
 /// turns DirectComposition off, and Windows then shows the white window behind each late
-/// frame. `GODCODE_DISABLE_DIRECT_COMPOSITION=1` still turns it off on purpose.
+/// frame. `CODEEDITOR_DISABLE_DIRECT_COMPOSITION=1` still turns it off on purpose.
 fn keep_direct_composition() {
     const GPUI: &str = "GPUI_DISABLE_DIRECT_COMPOSITION";
-    let wanted = std::env::var("GODCODE_DISABLE_DIRECT_COMPOSITION")
+    let wanted = std::env::var("CODEEDITOR_DISABLE_DIRECT_COMPOSITION")
         .is_ok_and(|value| value == "1" || value == "true");
     // SAFETY: first thing in main, before any other thread is started.
     unsafe {
@@ -68,8 +68,8 @@ fn keep_direct_composition() {
 }
 
 fn main() {
-    // GODCODE_LOG=info also tells which GPU draws the window.
-    let level = std::env::var("GODCODE_LOG")
+    // CODEEDITOR_LOG=info also tells which GPU draws the window.
+    let level = std::env::var("CODEEDITOR_LOG")
         .ok()
         .and_then(|level| level.parse().ok())
         .unwrap_or(log::LevelFilter::Warn);
@@ -108,7 +108,7 @@ fn main() {
                     traffic_light_position: Some(point(px(14.0), px(12.0))),
                 }),
                 window_min_size: Some(size(px(MIN_SIZE.0), px(MIN_SIZE.1))),
-                app_id: Some("godcode".into()),
+                app_id: Some("codeeditor".into()),
                 // Opaque windows are cleared to white before each frame: a white flash
                 // whenever a frame is late or the window grows. This clears to nothing.
                 window_background: WindowBackgroundAppearance::Transparent,

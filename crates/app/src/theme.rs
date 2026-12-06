@@ -6,7 +6,7 @@
 
 use std::sync::{PoisonError, RwLock};
 
-use godcode_core::syntax::Token;
+use codeeditor_core::syntax::Token;
 use serde_json::{Map, Value};
 
 use crate::lite::Color32;
@@ -139,7 +139,7 @@ impl Scheme {
 
 pub static SCHEMES: [Scheme; 6] = [
     Scheme {
-        name: "GodCode Dark",
+        name: "CodeEditor Dark",
         dark: true,
         palette: Palette::DARK,
         tokens: tokens([
@@ -147,7 +147,7 @@ pub static SCHEMES: [Scheme; 6] = [
         ]),
     },
     Scheme {
-        name: "GodCode Light",
+        name: "CodeEditor Light",
         dark: false,
         palette: Palette::LIGHT,
         tokens: tokens([
@@ -255,7 +255,7 @@ pub fn token_color(token: Token, _dark: bool) -> Color32 {
 pub const EXAMPLE: &str = r##"{
   "// 1": "Each theme below is listed with the built-in ones, after them.",
   "// 2": "A key that starts with // is a comment. A colour is #rgb, #rrggbb or #rrggbbaa.",
-  "// 3": "Only name is required. dark is true unless said otherwise. A colour left out is that of GodCode Dark, or of GodCode Light when dark is false.",
+  "// 3": "Only name is required. dark is true unless said otherwise. A colour left out is that of CodeEditor Dark, or of CodeEditor Light when dark is false.",
   "themes": [
     {
       "name": "My Dark Theme",
@@ -672,7 +672,7 @@ mod tests {
     }
 
     #[test]
-    fn a_dark_theme_keeps_what_it_does_not_say_from_godcode_dark() {
+    fn a_dark_theme_keeps_what_it_does_not_say_from_codeeditor_dark() {
         for body in ["'name': 'Mine'", "'name': 'Mine', 'dark': true"] {
             let theme = theme(body);
             assert!(theme.dark);
@@ -691,7 +691,7 @@ mod tests {
     }
 
     #[test]
-    fn a_light_theme_keeps_what_it_does_not_say_from_godcode_light() {
+    fn a_light_theme_keeps_what_it_does_not_say_from_codeeditor_light() {
         let theme = theme("'name': 'Mine', 'dark': false, 'tokens': {'string': '#123456'}");
         assert!(!theme.dark);
         assert_eq!(theme.palette, Palette::LIGHT);

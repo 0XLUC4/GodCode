@@ -1,4 +1,4 @@
-"""Draw the GodCode logo: a white </> centred on a black rounded square.
+"""Draw the CodeEditor logo: a white </> centred on a black rounded square.
 
 Writes assets/logo.png and assets/icon.ico. Run from the repository.
 """

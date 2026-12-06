@@ -644,7 +644,7 @@ mod tests {
 
     #[test]
     fn creates_a_project_once() {
-        let root = std::env::temp_dir().join(format!("godcode-project-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("codeeditor-project-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let rust = TEMPLATES.iter().find(|t| t.name == "Rust program").unwrap();
         let open = create(&root, rust).unwrap();

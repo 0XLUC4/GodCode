@@ -124,8 +124,8 @@ impl Session {
             ended: false,
         };
         let arguments = json!({
-            "clientID": "godcode",
-            "adapterID": "godcode",
+            "clientID": "codeeditor",
+            "adapterID": "codeeditor",
             "linesStartAt1": true,
             "columnsStartAt1": true,
             "pathFormat": "path",

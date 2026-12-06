@@ -318,10 +318,10 @@ fn read_message(reader: &mut impl BufRead) -> Option<Value> {
     Some(serde_json::from_slice(&body).unwrap_or(Value::Null))
 }
 
-/// With `GODCODE_LSP_LOG` set, print every message exchanged: to see why a server stays
+/// With `CODEEDITOR_LSP_LOG` set, print every message exchanged: to see why a server stays
 /// silent.
 pub(crate) fn trace(way: &str, message: &Value) {
-    if std::env::var_os("GODCODE_LSP_LOG").is_some() {
+    if std::env::var_os("CODEEDITOR_LSP_LOG").is_some() {
         eprintln!("lsp {way} {message}");
     }
 }

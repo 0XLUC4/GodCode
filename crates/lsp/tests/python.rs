@@ -1,11 +1,11 @@
 //! The debugger client against a real debug adapter. Ignored by default: it needs Python
-//! with debugpy (`pip install debugpy`), or a folder that holds it in `GODCODE_DEBUGPY`
+//! with debugpy (`pip install debugpy`), or a folder that holds it in `CODEEDITOR_DEBUGPY`
 //! (`pip install --target <folder> debugpy`). Run with
-//! `cargo test -p godcode-lsp --test python -- --ignored`.
+//! `cargo test -p codeeditor-lsp --test python -- --ignored`.
 
 use std::time::{Duration, Instant};
 
-use godcode_lsp::dap::{Event, Session};
+use codeeditor_lsp::dap::{Event, Session};
 
 /// What the debugger says until `wanted` keeps something of it.
 fn until<T>(session: &mut Session, mut wanted: impl FnMut(Event) -> Option<T>) -> T {
@@ -27,12 +27,12 @@ fn until<T>(session: &mut Session, mut wanted: impl FnMut(Event) -> Option<T>) -
 #[test]
 #[ignore = "needs python with debugpy"]
 fn a_real_debugger_stops_and_tells_what_expressions_are_worth() {
-    let folder = std::env::temp_dir().join(format!("godcode-dap-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("codeeditor-dap-{}", std::process::id()));
     std::fs::create_dir_all(&folder).expect("folder");
     let file = folder.join("sum.py");
     let script = "items = [1, 2, 3]\ntotal = sum(items)\nprint(total)\n";
     std::fs::write(&file, script).expect("file");
-    if let Ok(packages) = std::env::var("GODCODE_DEBUGPY") {
+    if let Ok(packages) = std::env::var("CODEEDITOR_DEBUGPY") {
         // The adapter and the program it runs both find debugpy there.
         // SAFETY: nothing else of this test program reads or writes the environment.
         unsafe { std::env::set_var("PYTHONPATH", packages) };
@@ -139,11 +139,11 @@ fn a_real_debugger_stops_and_tells_what_expressions_are_worth() {
 #[test]
 #[ignore = "needs python with debugpy"]
 fn a_real_debugger_stops_only_when_the_condition_holds() {
-    let folder = std::env::temp_dir().join(format!("godcode-dap-if-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("codeeditor-dap-if-{}", std::process::id()));
     std::fs::create_dir_all(&folder).expect("folder");
     let file = folder.join("loop.py");
     std::fs::write(&file, "for i in range(6):\n    print(i)\n").expect("file");
-    if let Ok(packages) = std::env::var("GODCODE_DEBUGPY") {
+    if let Ok(packages) = std::env::var("CODEEDITOR_DEBUGPY") {
         // SAFETY: nothing else of this test program reads or writes the environment.
         unsafe { std::env::set_var("PYTHONPATH", packages) };
     }

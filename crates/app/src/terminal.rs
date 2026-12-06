@@ -64,7 +64,7 @@ fn shell() -> CommandBuilder {
     command.env("TERM", "xterm-256color");
     command.env("COLORTERM", "truecolor");
     command.env("TERM_PROGRAM", crate::APP_NAME);
-    // GodCode started from a Claude Code session would pass its marks on: Claude Code
+    // CodeEditor started from a Claude Code session would pass its marks on: Claude Code
     // run in this terminal would then take itself for a child and keep no transcript.
     for mark in CLAUDE_SESSION_MARKS {
         command.env_remove(mark);

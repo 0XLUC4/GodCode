@@ -10,20 +10,20 @@
 //! # What a plugin exports
 //!
 //! - `memory`: its memory, where the texts are exchanged.
-//! - `godcode_alloc(len: i32) -> i32`: the address of `len` free bytes in its memory,
+//! - `codeeditor_alloc(len: i32) -> i32`: the address of `len` free bytes in its memory,
 //!   where the editor then writes the text to work on. A plugin with no room left traps.
-//! - `godcode_commands() -> i64`: the names of its commands, one per line.
-//! - `godcode_run(command: i32, ptr: i32, len: i32) -> i64`: run the command of that
-//!   number (0 is the first line of `godcode_commands`) on the `len` bytes at `ptr`, which
-//!   `godcode_alloc` gave, and return the text that replaces them.
-//! - `godcode_name() -> i64`, which may be left out: the name to show for the plugin, in
+//! - `codeeditor_commands() -> i64`: the names of its commands, one per line.
+//! - `codeeditor_run(command: i32, ptr: i32, len: i32) -> i64`: run the command of that
+//!   number (0 is the first line of `codeeditor_commands`) on the `len` bytes at `ptr`, which
+//!   `codeeditor_alloc` gave, and return the text that replaces them.
+//! - `codeeditor_name() -> i64`, which may be left out: the name to show for the plugin, in
 //!   place of the name of its file without `.wasm`.
 //!
 //! Every text is UTF-8. A function that returns a text returns `(ptr << 32) | len`: the
 //! address of its first byte in the upper half, its length in bytes in the lower half.
 //! The text may be anywhere in the memory, and may be the text received, changed in place.
 //!
-//! To fail, `godcode_run` sets the highest bit of what it returns (a negative number): the
+//! To fail, `codeeditor_run` sets the highest bit of what it returns (a negative number): the
 //! text is then the message shown to the user, and the text of the editor is left as it is.
 //!
 //! That is the whole of the first version of the interface, and a plugin written for it
@@ -31,11 +31,11 @@
 //!
 //! # What a command does with its text
 //!
-//! `godcode_kinds() -> i64` gives one word per line, one for each command, in the order
-//! of `godcode_commands`. Lines left empty are not counted, in either list.
+//! `codeeditor_kinds() -> i64` gives one word per line, one for each command, in the order
+//! of `codeeditor_commands`. Lines left empty are not counted, in either list.
 //!
 //! - `replace`: the text given back replaces the selection, or the file. This is what
-//!   every command does when `godcode_kinds` is left out.
+//!   every command does when `codeeditor_kinds` is left out.
 //! - `insert`: it is inserted at the caret, and the selection is kept.
 //! - `show`: it is written nowhere; the editor shows it in a panel. For what counts,
 //!   checks, previews or reports.
@@ -45,7 +45,7 @@
 //!
 //! # Shortcuts
 //!
-//! `godcode_keys() -> i64` gives one line per command: line 1 is for the first command,
+//! `codeeditor_keys() -> i64` gives one line per command: line 1 is for the first command,
 //! and a line left empty is a command without a shortcut (here the empty lines count;
 //! lines missing at the end are empty). A shortcut is written as the editor writes them:
 //! `Ctrl+Alt+U`, `Ctrl+Shift+F9`, `F8`. Before the key, any of `Ctrl`, `Alt`, `Shift`, each
@@ -56,8 +56,8 @@
 //!
 //! # What a command is told
 //!
-//! A plugin that exports `godcode_run_with(command: i32, ptr: i32, len: i32) -> i64` is
-//! run through it, and its `godcode_run` may then be left out. It works as `godcode_run`
+//! A plugin that exports `codeeditor_run_with(command: i32, ptr: i32, len: i32) -> i64` is
+//! run through it, and its `codeeditor_run` may then be left out. It works as `codeeditor_run`
 //! does, but what is at `ptr` is a request: lines about where the command is run, one
 //! empty line, then the text.
 //!
@@ -68,7 +68,7 @@
 //! column: 5
 //! selection: yes
 //!
-//! the text, as godcode_run would have it
+//! the text, as codeeditor_run would have it
 //! ```
 //!
 //! - Each line of the head is a name, a colon, one space, a value, and one line feed
@@ -89,10 +89,10 @@
 //!
 //! # What a plugin may ask of the editor
 //!
-//! These three functions, imported from the module `godcode`, each only when needed:
+//! These three functions, imported from the module `codeeditor`, each only when needed:
 //!
 //! - `read_file(path_ptr: i32, path_len: i32) -> i64`: the text of a file of the project.
-//!   The editor calls `godcode_alloc` for the room, writes the text there and returns
+//!   The editor calls `codeeditor_alloc` for the room, writes the text there and returns
 //!   `(ptr << 32) | len`.
 //! - `list_files(prefix_ptr: i32, prefix_len: i32) -> i64`: the files of the project that
 //!   are in a folder or below it, given back the same way: their paths from the root of
@@ -119,7 +119,7 @@
 //! - `-5`: the file is not UTF-8 text.
 //! - `-6`: the run has had all it may have: 2,000 calls of these two functions, those
 //!   that gave nothing counted, or 32 MB of text.
-//! - `-7`: asked from inside `godcode_alloc` while the editor was waiting for the room.
+//! - `-7`: asked from inside `codeeditor_alloc` while the editor was waiting for the room.
 //!
 //! # What a plugin is held to
 //!
@@ -174,7 +174,7 @@
 //!   ;; The first free byte. Nothing is freed: every run starts from this again.
 //!   (global $free (mut i32) (i32.const 16))
 //!
-//!   (func (export "godcode_alloc") (param $len i32) (result i32)
+//!   (func (export "codeeditor_alloc") (param $len i32) (result i32)
 //!     (local $at i32)
 //!     (local.set $at (global.get $free))
 //!     (global.set $free (i32.add (local.get $at) (local.get $len)))
@@ -185,10 +185,10 @@
 //!     (local.get $at))
 //!
 //!   ;; The 10 bytes at 0: (0 << 32) | 10.
-//!   (func (export "godcode_commands") (result i64)
+//!   (func (export "codeeditor_commands") (result i64)
 //!     (i64.const 10))
 //!
-//!   (func (export "godcode_run") (param $command i32) (param $ptr i32) (param $len i32) (result i64)
+//!   (func (export "codeeditor_run") (param $command i32) (param $ptr i32) (param $len i32) (result i64)
 //!     (local $at i32)
 //!     (local $end i32)
 //!     (local.set $at (local.get $ptr))
@@ -212,7 +212,7 @@
 //! written as `#[unsafe(no_mangle)] pub extern "C" fn`, the memory exported as `memory`
 //! by the compiler. Built with `cargo build --release --target wasm32-unknown-unknown`.
 //! What is asked of the editor is declared in
-//! `#[link(wasm_import_module = "godcode")] unsafe extern "C" { fn read_file(ptr: *const u8, len: usize) -> i64; }`.
+//! `#[link(wasm_import_module = "codeeditor")] unsafe extern "C" { fn read_file(ptr: *const u8, len: usize) -> i64; }`.
 //!
 //! # A second example
 //!
@@ -222,7 +222,7 @@
 //! ```wat
 //! (module
 //!   ;; Lent by the editor: the text of a file of the project, or a negative number.
-//!   (import "godcode" "read_file" (func $read_file (param i32 i32) (result i64)))
+//!   (import "codeeditor" "read_file" (func $read_file (param i32 i32) (result i64)))
 //!   (memory (export "memory") 1)
 //!   (data (i32.const 0) "Count the lines of the selected path")
 //!   (data (i32.const 64) "show")
@@ -233,7 +233,7 @@
 //!   (global $free (mut i32) (i32.const 256))
 //!
 //!   ;; Called by the editor for the selection, then again for the text of the file.
-//!   (func (export "godcode_alloc") (param $len i32) (result i32)
+//!   (func (export "codeeditor_alloc") (param $len i32) (result i32)
 //!     (local $at i32)
 //!     (local.set $at (global.get $free))
 //!     (global.set $free (i32.add (local.get $at) (local.get $len)))
@@ -243,18 +243,18 @@
 //!     (local.get $at))
 //!
 //!   ;; The 36 bytes at 0.
-//!   (func (export "godcode_commands") (result i64)
+//!   (func (export "codeeditor_commands") (result i64)
 //!     (i64.const 36))
 //!
 //!   ;; What is given back is shown, not written: the 4 bytes at 64, (64 << 32) | 4.
-//!   (func (export "godcode_kinds") (result i64)
+//!   (func (export "codeeditor_kinds") (result i64)
 //!     (i64.const 0x0000004000000004))
 //!
 //!   ;; The 10 bytes at 72.
-//!   (func (export "godcode_keys") (result i64)
+//!   (func (export "codeeditor_keys") (result i64)
 //!     (i64.const 0x000000480000000A))
 //!
-//!   (func (export "godcode_run") (param $command i32) (param $ptr i32) (param $len i32) (result i64)
+//!   (func (export "codeeditor_run") (param $command i32) (param $ptr i32) (param $len i32) (result i64)
 //!     (local $file i64)
 //!     (local $at i32)
 //!     (local $end i32)
@@ -313,7 +313,7 @@ const MAX_NAMES: usize = 64 << 10;
 const RUN_FUEL: u64 = 2_000_000_000;
 /// What starting a plugin and reading its names may spend.
 const LOAD_FUEL: u64 = 50_000_000;
-/// The bit a plugin sets in what `godcode_run` returns to say it failed.
+/// The bit a plugin sets in what `codeeditor_run` returns to say it failed.
 const FAILED: u64 = 1 << 63;
 
 /// The largest file of the project a plugin is given, and the longest list of files, in
@@ -339,7 +339,7 @@ const SKIPPED: [&str; 3] = [".git", "node_modules", "target"];
 
 /// What `read_file` and `list_files` answer when they give nothing: no project is open,
 /// the path is refused, nothing is there, the file is too large, it is not text, the run
-/// has had all it may, the plugin asked while the editor waited for its `godcode_alloc`.
+/// has had all it may, the plugin asked while the editor waited for its `codeeditor_alloc`.
 const NO_PROJECT: i64 = -1;
 const REFUSED: i64 = -2;
 const NOT_FOUND: i64 = -3;
@@ -349,26 +349,26 @@ const SPENT: i64 = -6;
 const BUSY: i64 = -7;
 
 /// The functions of a plugin: the name, what it takes, what it gives. All but the first
-/// two may be left out, `godcode_run` only when there is a `godcode_run_with`.
+/// two may be left out, `codeeditor_run` only when there is a `codeeditor_run_with`.
 const FUNCTIONS: [(&str, &[ValType], ValType); 7] = [
-    ("godcode_alloc", &[ValType::I32], ValType::I32),
-    ("godcode_commands", &[], ValType::I64),
+    ("codeeditor_alloc", &[ValType::I32], ValType::I32),
+    ("codeeditor_commands", &[], ValType::I64),
     (
-        "godcode_run",
+        "codeeditor_run",
         &[ValType::I32, ValType::I32, ValType::I32],
         ValType::I64,
     ),
-    ("godcode_name", &[], ValType::I64),
+    ("codeeditor_name", &[], ValType::I64),
     (
-        "godcode_run_with",
+        "codeeditor_run_with",
         &[ValType::I32, ValType::I32, ValType::I32],
         ValType::I64,
     ),
-    ("godcode_kinds", &[], ValType::I64),
-    ("godcode_keys", &[], ValType::I64),
+    ("codeeditor_kinds", &[], ValType::I64),
+    ("codeeditor_keys", &[], ValType::I64),
 ];
 
-/// What a plugin may ask of the editor, in the module `godcode`: the name, what it
+/// What a plugin may ask of the editor, in the module `codeeditor`: the name, what it
 /// takes, what it gives.
 const IMPORTS: [(&str, &[ValType], &[ValType]); 3] = [
     ("read_file", &[ValType::I32, ValType::I32], &[ValType::I64]),
@@ -492,7 +492,7 @@ pub struct Plugin {
     keys: Vec<Option<Keys>>,
     /// Whether it imports what reads the project.
     reads: bool,
-    /// Whether it is run through `godcode_run_with`.
+    /// Whether it is run through `codeeditor_run_with`.
     told: bool,
     module: Module,
     /// What a run may spend.
@@ -535,26 +535,26 @@ impl Plugin {
         let exports = |name: &str| module.exports().any(|export| export.name() == name);
 
         let mut run = Run::start(&module, LOAD_FUEL, None)?;
-        let listed = run.call::<(), i64>("godcode_commands", ())?;
+        let listed = run.call::<(), i64>("codeeditor_commands", ())?;
         let commands = lines(&run.text(listed, MAX_NAMES)?);
         if commands.is_empty() {
             return Err("has no command".to_owned());
         }
         let mut name = stem.to_owned();
-        if exports("godcode_name") {
-            let named = run.call::<(), i64>("godcode_name", ())?;
+        if exports("codeeditor_name") {
+            let named = run.call::<(), i64>("codeeditor_name", ())?;
             if let Some(first) = lines(&run.text(named, MAX_NAMES)?).into_iter().next() {
                 name = first;
             }
         }
         let mut kinds = vec![Kind::Replace; commands.len()];
-        if exports("godcode_kinds") {
-            let listed = run.call::<(), i64>("godcode_kinds", ())?;
+        if exports("codeeditor_kinds") {
+            let listed = run.call::<(), i64>("codeeditor_kinds", ())?;
             kinds = kinds_of(&run.text(listed, MAX_NAMES)?, commands.len())?;
         }
         let mut keys = vec![None; commands.len()];
-        if exports("godcode_keys") {
-            let listed = run.call::<(), i64>("godcode_keys", ())?;
+        if exports("codeeditor_keys") {
+            let listed = run.call::<(), i64>("codeeditor_keys", ())?;
             keys = keys_of(&run.text(listed, MAX_NAMES)?, commands.len())?;
         }
         Ok(Plugin {
@@ -563,7 +563,7 @@ impl Plugin {
             kinds,
             keys,
             reads: module.imports().any(|import| import.name() != "log"),
-            told: exports("godcode_run_with"),
+            told: exports("codeeditor_run_with"),
             module,
             fuel: RUN_FUEL,
         })
@@ -631,9 +631,9 @@ impl Plugin {
         let told;
         let (entry, given) = if self.told {
             told = request(context, text);
-            ("godcode_run_with", told.as_str())
+            ("codeeditor_run_with", told.as_str())
         } else {
-            ("godcode_run", text)
+            ("codeeditor_run", text)
         };
         let len = i32::try_from(given.len()).map_err(|_| "is given more than 16 MB of text")?;
         // Resolved by the system once, to compare with what its paths resolve to.
@@ -643,7 +643,7 @@ impl Plugin {
             .and_then(|root| root.canonicalize().ok());
 
         let mut run = Run::start(&self.module, self.fuel, root)?;
-        let ptr = run.call::<i32, i32>("godcode_alloc", len)?;
+        let ptr = run.call::<i32, i32>("codeeditor_alloc", len)?;
         run.write(ptr, given)?;
         let answer = run.call::<(i32, i32, i32), i64>(entry, (command, ptr, len))?;
         if answer.cast_unsigned() & FAILED == 0 {
@@ -758,7 +758,7 @@ fn keys_of(text: &str, commands: usize) -> Result<Vec<Option<Keys>>, String> {
     Ok(keys)
 }
 
-/// What `godcode_run_with` is given: the lines that tell where the command is run, an
+/// What `codeeditor_run_with` is given: the lines that tell where the command is run, an
 /// empty line, then `text` as it is. No value can hold a line break.
 fn request(context: &Context<'_>, text: &str) -> String {
     let plain = |value: &str| -> String {
@@ -796,7 +796,7 @@ fn check(module: &Module) -> Result<(), String> {
     for import in module.imports() {
         let lent = IMPORTS
             .iter()
-            .find(|(name, ..)| import.module() == "godcode" && import.name() == *name);
+            .find(|(name, ..)| import.module() == "codeeditor" && import.name() == *name);
         let Some((name, takes, gives)) = lent else {
             return Err(format!(
                 "asks for `{}.{}` from outside, and plugins are lent nothing",
@@ -807,7 +807,7 @@ fn check(module: &Module) -> Result<(), String> {
         let (found, wanted) = (shape(import.ty()), signature(takes, gives));
         if found != wanted {
             return Err(format!(
-                "asks for `godcode.{name}` as {found}, where it is {wanted}"
+                "asks for `codeeditor.{name}` as {found}, where it is {wanted}"
             ));
         }
     }
@@ -821,7 +821,7 @@ fn check(module: &Module) -> Result<(), String> {
     for (place, (name, takes, gives)) in FUNCTIONS.into_iter().enumerate() {
         let Some(export) = exported(name) else {
             // The first two, and one of the two that run a command.
-            if place < 2 || (name == "godcode_run" && exported("godcode_run_with").is_none()) {
+            if place < 2 || (name == "codeeditor_run" && exported("codeeditor_run_with").is_none()) {
                 return Err(format!("does not export `{name}`"));
             }
             continue;
@@ -870,7 +870,7 @@ struct Host {
     calls: usize,
     read: usize,
     log: Vec<String>,
-    /// Whether the editor is waiting for its `godcode_alloc`, where it may ask nothing.
+    /// Whether the editor is waiting for its `codeeditor_alloc`, where it may ask nothing.
     busy: bool,
 }
 
@@ -910,7 +910,7 @@ fn asked(caller: &mut Caller<'_, Host>, ptr: i32, len: i32) -> Result<(PathBuf, 
     Ok((root, path.to_owned()))
 }
 
-/// Write `text` in the memory of the plugin, at the place its `godcode_alloc` gives for
+/// Write `text` in the memory of the plugin, at the place its `codeeditor_alloc` gives for
 /// it, and count it: what the plugin is answered.
 fn give(caller: &mut Caller<'_, Host>, text: &str) -> Result<i64, Error> {
     let host = caller.data_mut();
@@ -921,7 +921,7 @@ fn give(caller: &mut Caller<'_, Host>, text: &str) -> Result<i64, Error> {
     spend(caller, text.len() as u64)?;
     let lacks = || Error::host(Fault("does not export what a plugin must"));
     let alloc = caller
-        .get_export("godcode_alloc")
+        .get_export("codeeditor_alloc")
         .and_then(|export| export.into_func())
         .ok_or_else(lacks)?
         .typed::<i32, i32>(&*caller)?;
@@ -945,7 +945,7 @@ fn give(caller: &mut Caller<'_, Host>, text: &str) -> Result<i64, Error> {
     Ok(((start as u64) << 32 | text.len() as u64).cast_signed())
 }
 
-/// `godcode.read_file`: the text of the file of the project at the path a plugin names.
+/// `codeeditor.read_file`: the text of the file of the project at the path a plugin names.
 fn read_file(mut caller: Caller<'_, Host>, ptr: i32, len: i32) -> Result<i64, Error> {
     spend(&mut caller, CALL_FUEL)?;
     let read = asked(&mut caller, ptr, len)
@@ -956,7 +956,7 @@ fn read_file(mut caller: Caller<'_, Host>, ptr: i32, len: i32) -> Result<i64, Er
     }
 }
 
-/// `godcode.list_files`: the files of the project in the folder a plugin names.
+/// `codeeditor.list_files`: the files of the project in the folder a plugin names.
 fn list_files(mut caller: Caller<'_, Host>, ptr: i32, len: i32) -> Result<i64, Error> {
     spend(&mut caller, CALL_FUEL)?;
     // It looks at no more files than the run can still pay for.
@@ -975,7 +975,7 @@ fn list_files(mut caller: Caller<'_, Host>, ptr: i32, len: i32) -> Result<i64, E
     }
 }
 
-/// `godcode.log`: keep the line a plugin writes, while there is room for it.
+/// `codeeditor.log`: keep the line a plugin writes, while there is room for it.
 fn log(mut caller: Caller<'_, Host>, ptr: i32, len: i32) -> Result<(), Error> {
     spend(&mut caller, CALL_FUEL)?;
     if caller.data().log.len() >= MAX_LOG {
@@ -1146,9 +1146,9 @@ impl Run {
         store.set_fuel(fuel).map_err(|err| stopped(&err))?;
         let mut linker = Linker::new(module.engine());
         linker
-            .func_wrap("godcode", "read_file", read_file)
-            .and_then(|linker| linker.func_wrap("godcode", "list_files", list_files))
-            .and_then(|linker| linker.func_wrap("godcode", "log", log))
+            .func_wrap("codeeditor", "read_file", read_file)
+            .and_then(|linker| linker.func_wrap("codeeditor", "list_files", list_files))
+            .and_then(|linker| linker.func_wrap("codeeditor", "log", log))
             .map_err(|err| format!("cannot be lent what it asks for: {err}"))?;
         let instance = linker
             .instantiate_and_start(&mut store, module)
@@ -1219,16 +1219,16 @@ mod tests {
     const MEMORY: &str = r#"(memory (export "memory") 1) (data (i32.const 0) "Do")"#;
     /// Every text is put at 1024.
     const ALLOC: &str =
-        r#"(func (export "godcode_alloc") (param i32) (result i32) (i32.const 1024))"#;
+        r#"(func (export "codeeditor_alloc") (param i32) (result i32) (i32.const 1024))"#;
     /// One command, "Do".
-    const COMMANDS: &str = r#"(func (export "godcode_commands") (result i64) (i64.const 2))"#;
+    const COMMANDS: &str = r#"(func (export "codeeditor_commands") (result i64) (i64.const 2))"#;
     /// The text as it came.
     const ECHO: &str = "(i64.or (i64.shl (i64.extend_i32_u (local.get $ptr)) (i64.const 32))
         (i64.extend_i32_u (local.get $len)))";
 
     fn run_of(body: &str) -> String {
         format!(
-            r#"(func (export "godcode_run")
+            r#"(func (export "codeeditor_run")
                 (param $command i32) (param $ptr i32) (param $len i32) (result i64) {body})"#
         )
     }
@@ -1289,8 +1289,8 @@ mod tests {
             (data (i32.const 32) " Two things \nignored")
             (data (i32.const 64) "onetwo")
             {ALLOC}
-            (func (export "godcode_commands") (result i64) {})
-            (func (export "godcode_name") (result i64) {})
+            (func (export "codeeditor_commands") (result i64) {})
+            (func (export "codeeditor_name") (result i64) {})
             {}"#,
             at(0, 18),
             at(32, 20),
@@ -1348,7 +1348,7 @@ mod tests {
     fn a_plugin_lacking_an_export_is_refused_by_the_name_of_what_lacks() {
         let run = run_of(ECHO);
         let parts = [MEMORY, ALLOC, COMMANDS, &run];
-        let names = ["memory", "godcode_alloc", "godcode_commands", "godcode_run"];
+        let names = ["memory", "codeeditor_alloc", "codeeditor_commands", "codeeditor_run"];
         for (lacking, name) in names.iter().enumerate() {
             let mut kept = parts.to_vec();
             kept.remove(lacking);
@@ -1362,18 +1362,18 @@ mod tests {
     #[test]
     fn a_function_of_the_wrong_shape_is_refused() {
         let run = run_of(ECHO);
-        let narrow = r#"(func (export "godcode_alloc") (result i32) (i32.const 1024))"#;
+        let narrow = r#"(func (export "codeeditor_alloc") (result i32) (i32.const 1024))"#;
         assert_eq!(
             refused(
                 "odd.wasm",
                 &wasm(&[MEMORY, narrow, COMMANDS, &run].join("\n"))
             ),
-            "The plugin odd exports `godcode_alloc` as [] -> [i32], where [i32] -> [i32] is expected"
+            "The plugin odd exports `codeeditor_alloc` as [] -> [i32], where [i32] -> [i32] is expected"
         );
-        let short = r#"(func (export "godcode_commands") (result i32) (i32.const 2))"#;
+        let short = r#"(func (export "codeeditor_commands") (result i32) (i32.const 2))"#;
         let why = refused("odd.wasm", &wasm(&[MEMORY, ALLOC, short, &run].join("\n")));
-        assert!(why.contains("`godcode_commands` as [] -> [i32]"), "{why}");
-        let blind = r#"(func (export "godcode_run") (param i32) (result i64) (i64.const 0))"#;
+        assert!(why.contains("`codeeditor_commands` as [] -> [i32]"), "{why}");
+        let blind = r#"(func (export "codeeditor_run") (param i32) (result i64) (i64.const 0))"#;
         let why = refused(
             "odd.wasm",
             &wasm(&[MEMORY, ALLOC, COMMANDS, blind].join("\n")),
@@ -1382,16 +1382,16 @@ mod tests {
             why.contains("[i32, i32, i32] -> [i64] is expected"),
             "{why}"
         );
-        let named = r#"(func (export "godcode_name") (param i32) (result i64) (i64.const 0))"#;
+        let named = r#"(func (export "codeeditor_name") (param i32) (result i64) (i64.const 0))"#;
         let why = refused("odd.wasm", &doing_with(ECHO, named));
-        assert!(why.contains("`godcode_name` as [i32] -> [i64]"), "{why}");
+        assert!(why.contains("`codeeditor_name` as [i32] -> [i64]"), "{why}");
         // A name taken by something that is no function.
-        let global = r#"(global (export "godcode_run") i64 (i64.const 0))"#;
+        let global = r#"(global (export "codeeditor_run") i64 (i64.const 0))"#;
         let why = refused(
             "odd.wasm",
             &wasm(&[MEMORY, ALLOC, COMMANDS, global].join("\n")),
         );
-        assert!(why.contains("`godcode_run` as not a function"), "{why}");
+        assert!(why.contains("`codeeditor_run` as not a function"), "{why}");
         let table = r#"(table (export "memory") 1 funcref)"#;
         let why = refused(
             "odd.wasm",
@@ -1420,7 +1420,7 @@ mod tests {
 
     #[test]
     fn a_plugin_that_hangs_while_it_starts_or_names_its_commands_is_refused() {
-        let commands = r#"(func (export "godcode_commands") (result i64) (loop $ever (br $ever)) (i64.const 2))"#;
+        let commands = r#"(func (export "codeeditor_commands") (result i64) (loop $ever (br $ever)) (i64.const 2))"#;
         let bytes = wasm(&[MEMORY, ALLOC, commands, &run_of(ECHO)].join("\n"));
         assert_eq!(refused("slow.wasm", &bytes), "The plugin slow ran too long");
         let start = "(func $start (loop $ever (br $ever))) (start $start)";
@@ -1466,7 +1466,7 @@ mod tests {
         );
         // The same for its commands, when it is loaded.
         let commands = format!(
-            r#"(func (export "godcode_commands") (result i64) {})"#,
+            r#"(func (export "codeeditor_commands") (result i64) {})"#,
             at(65_536, 1)
         );
         let bytes = wasm(&[MEMORY, ALLOC, &commands, &run_of(ECHO)].join("\n"));
@@ -1481,7 +1481,7 @@ mod tests {
         let outside = "The plugin wild gave a place outside its memory for the text";
         for place in ["-1", "65534", "2000000000"] {
             let alloc = format!(
-                r#"(func (export "godcode_alloc") (param i32) (result i32) (i32.const {place}))"#
+                r#"(func (export "codeeditor_alloc") (param i32) (result i32) (i32.const {place}))"#
             );
             let bytes = wasm(&[MEMORY, &alloc, COMMANDS, &run_of(ECHO)].join("\n"));
             let plugin = Plugin::load("wild.wasm", &bytes).expect("it loads");
@@ -1561,7 +1561,7 @@ mod tests {
         );
         // A list of commands longer than any list of commands.
         let commands = format!(
-            r#"(func (export "godcode_commands") (result i64) {})"#,
+            r#"(func (export "codeeditor_commands") (result i64) {})"#,
             at(0, 65_537)
         );
         let bytes = wasm(
@@ -1577,7 +1577,7 @@ mod tests {
             refused("long.wasm", &bytes),
             "The plugin long gave back 65537 bytes of text, too many"
         );
-        let none = r#"(func (export "godcode_commands") (result i64) (i64.const 0))"#;
+        let none = r#"(func (export "codeeditor_commands") (result i64) (i64.const 0))"#;
         let bytes = wasm(&[MEMORY, ALLOC, none, &run_of(ECHO)].join("\n"));
         assert_eq!(
             refused("mute.wasm", &bytes),
@@ -1606,7 +1606,7 @@ mod tests {
 
     #[test]
     fn the_plugins_of_a_folder_are_loaded_in_order_each_one_or_why_not() {
-        let folder = std::env::temp_dir().join(format!("godcode-plugins-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("codeeditor-plugins-{}", std::process::id()));
         std::fs::create_dir_all(folder.join("folder.wasm")).expect("folder");
         std::fs::write(folder.join("upper.wasm"), documented_example()).expect("file");
         std::fs::write(folder.join("broken.wasm"), b"\0asm, or so it says").expect("file");
@@ -1642,7 +1642,7 @@ mod tests {
         fn with(files: &[(&str, &str)]) -> Self {
             static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
             let number = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            let name = format!("godcode-project-{}-{number}", std::process::id());
+            let name = format!("codeeditor-project-{}-{number}", std::process::id());
             let folder = Folder(std::env::temp_dir().join(name));
             let _ = std::fs::remove_dir_all(&folder.0);
             std::fs::create_dir_all(&folder.0).expect("folder");
@@ -1691,7 +1691,7 @@ mod tests {
     /// one command, "Do", which does `body`.
     fn lent_with(import: &str, pages: u32, body: &str) -> Vec<u8> {
         let import =
-            format!(r#"(import "godcode" "{import}" (func $ask (param i32 i32) (result i64)))"#);
+            format!(r#"(import "codeeditor" "{import}" (func $ask (param i32 i32) (result i64)))"#);
         let memory = format!(
             r#"(memory (export "memory") {pages}) (data (i32.const 0) "Do") (data (i32.const 64) "!")"#
         );
@@ -1741,12 +1741,12 @@ mod tests {
             ),
             ALLOC.to_owned(),
             format!(
-                r#"(func (export "godcode_commands") (result i64) {})"#,
+                r#"(func (export "codeeditor_commands") (result i64) {})"#,
                 at(0, commands.len() as u64)
             ),
             run_of(ECHO),
         ];
-        for (name, list, place) in [("godcode_kinds", kinds, 2048), ("godcode_keys", keys, 4096)] {
+        for (name, list, place) in [("codeeditor_kinds", kinds, 2048), ("codeeditor_keys", keys, 4096)] {
             if let Some(list) = list {
                 parts.push(format!(
                     r#"(data (i32.const {place}) "{}") (func (export "{name}") (result i64) {})"#,
@@ -1885,9 +1885,9 @@ mod tests {
         // A word without end is not said whole.
         let long = why(&format!("show\n{}", "x".repeat(5_000)));
         assert!(long.len() < 200, "{long}");
-        let shape = r#"(func (export "godcode_kinds") (result i32) (i32.const 0))"#;
+        let shape = r#"(func (export "codeeditor_kinds") (result i32) (i32.const 0))"#;
         let why = refused("odd.wasm", &doing_with(ECHO, shape));
-        assert!(why.contains("`godcode_kinds` as [] -> [i32]"), "{why}");
+        assert!(why.contains("`codeeditor_kinds` as [] -> [i32]"), "{why}");
     }
 
     #[test]
@@ -1974,7 +1974,7 @@ mod tests {
 
     /// A plugin told where it runs, whose one command gives back all that it was given.
     fn told() -> Plugin {
-        let with = run_of(ECHO).replace("godcode_run", "godcode_run_with");
+        let with = run_of(ECHO).replace("codeeditor_run", "codeeditor_run_with");
         Plugin::load(
             "told.wasm",
             &wasm(&[MEMORY, ALLOC, COMMANDS, &with].join("\n")),
@@ -2055,29 +2055,29 @@ mod tests {
     #[test]
     fn a_plugin_that_can_be_told_where_it_runs_is_run_that_way() {
         let old = run_of(&at(64, 3));
-        let new = run_of(&at(67, 3)).replace("godcode_run", "godcode_run_with");
+        let new = run_of(&at(67, 3)).replace("codeeditor_run", "codeeditor_run_with");
         let data = r#"(data (i32.const 64) "oldnew")"#;
         let both = wasm(&[MEMORY, ALLOC, COMMANDS, data, &old, &new].join("\n"));
         let both = Plugin::load("both.wasm", &both).expect("it loads");
         assert_eq!(both.run(0, "text"), Ok("new".to_owned()));
         let outcome = both.run_in(0, "text", &Context::default());
         assert_eq!(outcome.map(|outcome| outcome.text), Ok("new".to_owned()));
-        // `godcode_run` may then be left out, but not be anything.
+        // `codeeditor_run` may then be left out, but not be anything.
         let alone = wasm(&[MEMORY, ALLOC, COMMANDS, data, &new].join("\n"));
         let alone = Plugin::load("alone.wasm", &alone).expect("it loads");
         assert_eq!(alone.run(0, "text"), Ok("new".to_owned()));
-        let shape = r#"(func (export "godcode_run_with") (param i32) (result i64) (i64.const 0))"#;
+        let shape = r#"(func (export "codeeditor_run_with") (param i32) (result i64) (i64.const 0))"#;
         let why = refused("odd.wasm", &doing_with(ECHO, shape));
         assert!(
-            why.contains("`godcode_run_with` as [i32] -> [i64]"),
+            why.contains("`codeeditor_run_with` as [i32] -> [i64]"),
             "{why}"
         );
-        // It fails as `godcode_run` does.
+        // It fails as `codeeditor_run` does.
         let failing = run_of(&format!(
             "(i64.const {})",
             (FAILED | 64 << 32 | 3).cast_signed()
         ))
-        .replace("godcode_run", "godcode_run_with");
+        .replace("codeeditor_run", "codeeditor_run_with");
         let failing = wasm(&[MEMORY, ALLOC, COMMANDS, data, &failing].join("\n"));
         assert_eq!(
             Plugin::load("no.wasm", &failing)
@@ -2523,12 +2523,12 @@ mod tests {
             );
         }
         // Nor while it is loaded and names its commands.
-        let commands = r#"(func (export "godcode_commands") (result i64)
+        let commands = r#"(func (export "codeeditor_commands") (result i64)
             (if (i64.ne (call $ask (i32.const 0) (i32.const 2)) (i64.const -1)) (then unreachable))
             (i64.const 2))"#;
         let bytes = wasm(
             &[
-                r#"(import "godcode" "read_file" (func $ask (param i32 i32) (result i64)))"#,
+                r#"(import "codeeditor" "read_file" (func $ask (param i32 i32) (result i64)))"#,
                 MEMORY,
                 ALLOC,
                 commands,
@@ -2543,7 +2543,7 @@ mod tests {
     /// A plugin lent the log, whose one command does `body` and gives its text back.
     fn logging(body: &str) -> Plugin {
         let parts = [
-            r#"(import "godcode" "log" (func $log (param i32 i32)))"#,
+            r#"(import "codeeditor" "log" (func $log (param i32 i32)))"#,
             MEMORY,
             r#"(data (i32.const 64) "two\nlines\there")"#,
             ALLOC,
@@ -2637,12 +2637,12 @@ mod tests {
             )
         };
         for (module, name) in [
-            ("godcode", "write_file"),
-            ("godcode", "remove_file"),
-            ("godcode", "read_file "),
-            ("godcode", "godcode_alloc"),
+            ("codeeditor", "write_file"),
+            ("codeeditor", "remove_file"),
+            ("codeeditor", "read_file "),
+            ("codeeditor", "codeeditor_alloc"),
             ("env", "read_file"),
-            ("Godcode", "read_file"),
+            ("Codeeditor", "read_file"),
             ("", "log"),
         ] {
             let import =
@@ -2656,42 +2656,42 @@ mod tests {
             );
         }
         // One thing it may ask for does not let another through.
-        let two = r#"(import "godcode" "read_file" (func (param i32 i32) (result i64)))
-            (import "godcode" "http_get" (func (param i32 i32) (result i64)))"#;
-        assert!(spy(two).contains("asks for `godcode.http_get`"));
+        let two = r#"(import "codeeditor" "read_file" (func (param i32 i32) (result i64)))
+            (import "codeeditor" "http_get" (func (param i32 i32) (result i64)))"#;
+        assert!(spy(two).contains("asks for `codeeditor.http_get`"));
 
         assert_eq!(
-            spy(r#"(import "godcode" "read_file" (func (param i32) (result i64)))"#),
-            "The plugin spy asks for `godcode.read_file` as [i32] -> [i64], where it is \
+            spy(r#"(import "codeeditor" "read_file" (func (param i32) (result i64)))"#),
+            "The plugin spy asks for `codeeditor.read_file` as [i32] -> [i64], where it is \
              [i32, i32] -> [i64]"
         );
         for import in [
-            r#"(import "godcode" "list_files" (func (param i32 i32) (result i32)))"#,
-            r#"(import "godcode" "log" (func (param i32 i32) (result i64)))"#,
-            r#"(import "godcode" "log" (func (param i64 i32)))"#,
+            r#"(import "codeeditor" "list_files" (func (param i32 i32) (result i32)))"#,
+            r#"(import "codeeditor" "log" (func (param i32 i32) (result i64)))"#,
+            r#"(import "codeeditor" "log" (func (param i64 i32)))"#,
         ] {
             assert!(
                 spy(import).contains(", where it is [i32, i32] -> ["),
                 "{import}"
             );
         }
-        let global = spy(r#"(import "godcode" "read_file" (global i64))"#);
+        let global = spy(r#"(import "codeeditor" "read_file" (global i64))"#);
         assert!(
-            global.contains("`godcode.read_file` as not a function"),
+            global.contains("`codeeditor.read_file` as not a function"),
             "{global}"
         );
     }
 
     #[test]
-    fn a_plugin_cannot_ask_from_inside_its_godcode_alloc() {
+    fn a_plugin_cannot_ask_from_inside_its_codeeditor_alloc() {
         let project = Folder::with(&[("Do", "done"), ("notes.txt", "notes")]);
-        // Its `godcode_alloc` asks for the file "Do" each time, and keeps the answer.
+        // Its `codeeditor_alloc` asks for the file "Do" each time, and keeps the answer.
         let parts = [
-            r#"(import "godcode" "read_file" (func $ask (param i32 i32) (result i64)))"#,
+            r#"(import "codeeditor" "read_file" (func $ask (param i32 i32) (result i64)))"#,
             MEMORY,
             r#"(data (i32.const 64) "!")"#,
             "(global $seen (mut i64) (i64.const 0))",
-            r#"(func (export "godcode_alloc") (param i32) (result i32)
+            r#"(func (export "codeeditor_alloc") (param i32) (result i32)
                 (global.set $seen (call $ask (i32.const 0) (i32.const 2)))
                 (i32.const 1024))"#,
             COMMANDS,
@@ -2713,11 +2713,11 @@ mod tests {
         // The text of the command goes to 1024; what comes after goes to `second`.
         let wild = |second: &str| {
             let parts = [
-                r#"(import "godcode" "read_file" (func $ask (param i32 i32) (result i64)))"#,
+                r#"(import "codeeditor" "read_file" (func $ask (param i32 i32) (result i64)))"#,
                 MEMORY,
                 "(global $rooms (mut i32) (i32.const 0))",
                 &format!(
-                    r#"(func (export "godcode_alloc") (param i32) (result i32)
+                    r#"(func (export "codeeditor_alloc") (param i32) (result i32)
                         (global.set $rooms (i32.add (global.get $rooms) (i32.const 1)))
                         (if (result i32) (i32.gt_u (global.get $rooms) (i32.const 1))
                             (then {second})

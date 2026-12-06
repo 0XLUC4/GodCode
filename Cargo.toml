@@ -9,8 +9,8 @@ license = "MIT OR Apache-2.0"
 rust-version = "1.90"
 
 [workspace.dependencies]
-godcode-core = { path = "crates/core" }
-godcode-lsp = { path = "crates/lsp" }
+codeeditor-core = { path = "crates/core" }
+codeeditor-lsp = { path = "crates/lsp" }
 
 [profile.release]
 lto = "thin"

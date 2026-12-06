@@ -1,6 +1,6 @@
 [package]
-name = "godcode-core"
-description = "GodCode editing logic: syntax colours, text edits, search and fuzzy matching"
+name = "codeeditor-core"
+description = "CodeEditor editing logic: syntax colours, text edits, search and fuzzy matching"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

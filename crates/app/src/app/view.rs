@@ -1,4 +1,4 @@
-//! The window of GodCode in GPUI: each frame runs the logic as it always ran (polls,
+//! The window of CodeEditor in GPUI: each frame runs the logic as it always ran (polls,
 //! shortcuts, the commands chosen), then lays out the bars, panels and dialogs.
 //!
 //! The logic talks to the window through [`Context`] (see `lite`): the keys and clicks are

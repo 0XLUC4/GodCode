@@ -13,11 +13,11 @@ use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use godcode_core::complete::{self, Completion, Expanded, Kind, Request, Source, Suggestion};
-use godcode_core::git::{Hunk, LineChange};
-use godcode_core::search::Match;
-use godcode_core::syntax::{self, Language};
-use godcode_core::{check, edit};
+use codeeditor_core::complete::{self, Completion, Expanded, Kind, Request, Source, Suggestion};
+use codeeditor_core::git::{Hunk, LineChange};
+use codeeditor_core::search::Match;
+use codeeditor_core::syntax::{self, Language};
+use codeeditor_core::{check, edit};
 
 pub use canvas::{Measure, element, list as list_element, tip as tip_element};
 
@@ -350,8 +350,8 @@ impl Walk {
         }
         let stop = self.place()?;
         let old = self.seen.as_str();
-        let from = godcode_core::byte_index(old, stop.start);
-        let to = from + godcode_core::byte_index(&old[from..], stop.len());
+        let from = codeeditor_core::byte_index(old, stop.start);
+        let to = from + codeeditor_core::byte_index(&old[from..], stop.len());
         // What the two start with in common, no further than the stop goes: a char typed
         // at its end may be the very char that follows it.
         let same = old.bytes().zip(text.bytes());
@@ -382,8 +382,8 @@ impl Walk {
 
 /// The chars `chars` of `text`.
 fn chars_of<'a>(text: &'a str, chars: &Range<usize>) -> &'a str {
-    let start = godcode_core::byte_index(text, chars.start);
-    &text[start..start + godcode_core::byte_index(&text[start..], chars.len())]
+    let start = codeeditor_core::byte_index(text, chars.start);
+    &text[start..start + codeeditor_core::byte_index(&text[start..], chars.len())]
 }
 
 pub struct Output {
@@ -517,8 +517,8 @@ fn apply(
     // The edit is made on a copy of the few lines it can read or change: nothing of a big
     // text is read but what leads to the caret, and what changed is told without a copy
     // of the whole.
-    let start = godcode_core::byte_index(text, selection.start);
-    let selected = start..start + godcode_core::byte_index(&text[start..], selection.len());
+    let start = codeeditor_core::byte_index(text, selection.start);
+    let selected = start..start + codeeditor_core::byte_index(&text[start..], selection.len());
     let lines = lines_around(text, &selected);
     let first = selection.start - text[lines.start..selected.start].chars().count();
     let selection = selection.start - first..selection.end - first;
@@ -622,7 +622,7 @@ fn quoted(
     if !tag && !matches!(typed, '\'' | '`') {
         return None;
     }
-    let at = godcode_core::byte_index(text, caret);
+    let at = codeeditor_core::byte_index(text, caret);
     let after = text[at..].chars().next();
     if after == Some(typed) {
         return Some((caret + 1, false));
@@ -645,8 +645,8 @@ fn quoted(
 /// Returns the selection, which is still what it was; `None` for any other char.
 fn surrounded(text: &mut String, selection: &Range<usize>, typed: char) -> Option<Range<usize>> {
     let closer = closer_of(typed)?;
-    let start = godcode_core::byte_index(text, selection.start);
-    let end = start + godcode_core::byte_index(&text[start..], selection.len());
+    let start = codeeditor_core::byte_index(text, selection.start);
+    let end = start + codeeditor_core::byte_index(&text[start..], selection.len());
     text.insert(end, closer);
     text.insert(start, typed);
     Some(selection.start + 1..selection.end + 1)
@@ -703,7 +703,7 @@ fn columns_of(space: &str) -> usize {
 /// caret goes back to the tab stop before it. Returns the caret after it; `None` when one
 /// char is to go, as anywhere.
 fn erased(text: &mut String, caret: usize, config: &Config<'_>) -> Option<usize> {
-    let at = godcode_core::byte_index(text, caret);
+    let at = codeeditor_core::byte_index(text, caret);
     let before = text[..at].chars().next_back()?;
     let after = text[at..].chars().next();
     let tag = before == '<' && config.language.is_markup();
@@ -739,7 +739,7 @@ fn tab_stop(text: &mut String, caret: usize, config: &Config<'_>) -> Option<usiz
     if config.indent.contains('\t') {
         return None;
     }
-    let at = godcode_core::byte_index(text, caret);
+    let at = codeeditor_core::byte_index(text, caret);
     let line = text[..at].rfind('\n').map_or(0, |found| found + 1);
     let lead = &text[line..at];
     if !lead.chars().all(|ch| ch == ' ' || ch == '\t') {
@@ -802,7 +802,7 @@ fn in_block_comment(above: &str) -> bool {
 /// a plain one cut in two, a `/* … */` one with a star). Returns the caret after it;
 /// `None` when the line is to be broken as anywhere.
 fn continued(text: &mut String, caret: usize, config: &Config<'_>) -> Option<usize> {
-    let at = godcode_core::byte_index(text, caret);
+    let at = codeeditor_core::byte_index(text, caret);
     let line = text[..at].rfind('\n').map_or(0, |found| found + 1);
     let end = text[at..].find('\n').map_or(text.len(), |found| at + found);
     let (before, rest) = (&text[line..at], &text[at..end]);
@@ -861,7 +861,7 @@ fn open_line(ctx: &Context, id: Id, text: &mut String, config: &Config<'_>, abov
     } else {
         selection.end
     };
-    let at = godcode_core::byte_index(text, caret);
+    let at = codeeditor_core::byte_index(text, caret);
     let line = text[..at].rfind('\n').map_or(0, |found| found + 1);
     let end = text[at..].find('\n').map_or(text.len(), |found| at + found);
     let column = text[line..at].chars().count();
@@ -920,7 +920,7 @@ fn paired(
     if !helped {
         return None;
     }
-    let at = godcode_core::byte_index(text, caret);
+    let at = codeeditor_core::byte_index(text, caret);
     if typed == '>' && markup {
         let closing = complete::closing_tag(&text[..at], &text[at..])?;
         text.insert_str(at, &format!(">{closing}"));
@@ -988,7 +988,7 @@ fn paired(
             text.remove(at);
             return None;
         };
-        let indent = indent_at(text, godcode_core::byte_index(text, opener));
+        let indent = indent_at(text, codeeditor_core::byte_index(text, opener));
         let after = caret - text[line..at].chars().count() + indent.chars().count() + 1;
         text.replace_range(line..at, &indent);
         return Some((after, true));
@@ -1053,7 +1053,7 @@ fn write_over(text: &mut String, ranges: &[Range<usize>], written: &str) -> Vec<
     // From the last one to the first, so that the places still to change stay put.
     for range in ranges.iter().rev() {
         let bytes =
-            godcode_core::byte_index(text, range.start)..godcode_core::byte_index(text, range.end);
+            codeeditor_core::byte_index(text, range.start)..codeeditor_core::byte_index(text, range.end);
         text.replace_range(bytes, written);
     }
     carets
@@ -1077,7 +1077,7 @@ fn type_in_block(ctx: &Context, id: Id, text: &mut String, view: &mut View) -> b
     if let (Some((lines, columns)), Some(caret)) = (view.block_step.take(), caret) {
         // Without a rectangle yet, it starts at the caret.
         let mut block = view.block.unwrap_or_else(|| {
-            let before = &text[..godcode_core::byte_index(text, caret)];
+            let before = &text[..codeeditor_core::byte_index(text, caret)];
             let line = before.rsplit('\n').next().unwrap_or("");
             let at = (before.matches('\n').count(), line.chars().count());
             Block {
@@ -1144,8 +1144,8 @@ fn type_in_block(ctx: &Context, id: Id, text: &mut String, view: &mut View) -> b
         Act::Carets => "",
         Act::Copy | Act::Cut => {
             let chars = |range: &Range<usize>| {
-                godcode_core::byte_index(text, range.start)
-                    ..godcode_core::byte_index(text, range.end)
+                codeeditor_core::byte_index(text, range.start)
+                    ..codeeditor_core::byte_index(text, range.end)
             };
             let lines: Vec<&str> = ranges.iter().map(|range| &text[chars(range)]).collect();
             ctx.copy_text(lines.join("\n"));
@@ -1263,13 +1263,13 @@ fn type_at_carets(ctx: &Context, id: Id, text: &mut String, view: &mut View) -> 
         Act::Insert(typed) => {
             let width = typed.chars().count();
             for (rank, caret) in carets.iter_mut().enumerate().rev() {
-                text.insert_str(godcode_core::byte_index(text, caret.0), &typed);
+                text.insert_str(codeeditor_core::byte_index(text, caret.0), &typed);
                 caret.0 += (rank + 1) * width;
             }
         }
         Act::Back => {
             for caret in carets.iter().rev().filter(|caret| caret.0 > 0) {
-                text.remove(godcode_core::byte_index(text, caret.0 - 1));
+                text.remove(codeeditor_core::byte_index(text, caret.0 - 1));
             }
             let mut removed = 0;
             for caret in &mut carets {
@@ -1279,7 +1279,7 @@ fn type_at_carets(ctx: &Context, id: Id, text: &mut String, view: &mut View) -> 
         }
         Act::Delete => {
             for caret in carets.iter().rev().filter(|caret| caret.0 < len) {
-                text.remove(godcode_core::byte_index(text, caret.0));
+                text.remove(codeeditor_core::byte_index(text, caret.0));
             }
             let mut removed = 0;
             for caret in &mut carets {
@@ -1309,7 +1309,7 @@ fn retag(ctx: &Context, id: Id, text: &mut String, view: &mut View) -> bool {
     let Some(caret) = selection_of(ctx, id).filter(Range::is_empty) else {
         return false;
     };
-    let at = godcode_core::byte_index(text, caret.start);
+    let at = codeeditor_core::byte_index(text, caret.start);
     let Some((twin, name)) = complete::twin_tag(text, at) else {
         return false;
     };
@@ -1352,7 +1352,7 @@ fn keys(ctx: &Context, id: Id, text: &mut String, config: &Config<'_>, view: &mu
     let short = tab && (markup || styles) && view.walk.is_none();
     if let (true, false, Some(caret)) = (short, chosen, caret) {
         let caret = caret.start;
-        let at = godcode_core::byte_index(text, caret);
+        let at = codeeditor_core::byte_index(text, caret);
         let line = text[..at].rfind('\n').map_or(0, |found| found + 1);
         // The style sheet the line is in: the file itself, or a `style` element of a page.
         let sheet = match styles {
@@ -1363,16 +1363,16 @@ fn keys(ctx: &Context, id: Id, text: &mut String, config: &Config<'_>, view: &mu
         let declared = sheet.and_then(|sheet| {
             let alone = text[line..at].trim_start();
             let in_block = sheet.matches('{').count() > sheet.matches('}').count();
-            let body = godcode_core::emmet::expand_css(alone).filter(|_| in_block)?;
+            let body = codeeditor_core::emmet::expand_css(alone).filter(|_| in_block)?;
             Some((alone, body))
         });
         let written = declared.or_else(|| {
-            let abbreviation = godcode_core::emmet::abbreviation(&text[line..at]);
+            let abbreviation = codeeditor_core::emmet::abbreviation(&text[line..at]);
             let abbreviation = abbreviation.filter(|_| markup && sheet.is_none())?;
             let tags = config.language.keywords();
             Some((
                 abbreviation,
-                godcode_core::emmet::expand(abbreviation, tags)?,
+                codeeditor_core::emmet::expand(abbreviation, tags)?,
             ))
         });
         if let Some((abbreviation, body)) = written {
@@ -1587,7 +1587,7 @@ fn refresh_completion(
         others: config.others,
         files: &files,
     });
-    let before = &text[..godcode_core::byte_index(text, caret)];
+    let before = &text[..codeeditor_core::byte_index(text, caret)];
     // What comes with nothing typed: the files of a path, the names that follow a dot.
     let led = items.first().is_some_and(|item| match item.source {
         Source::Path => true,
@@ -1675,7 +1675,7 @@ fn typed_word(text: &str, caret: usize, language: &Language) -> String {
     // In markup and in style sheets a name goes on over its hyphens.
     let hyphens = language.is_markup() || language.name == "CSS";
     let named = |ch: &char| ch.is_alphanumeric() || *ch == '_' || (hyphens && *ch == '-');
-    let before = &text[..godcode_core::byte_index(text, caret)];
+    let before = &text[..codeeditor_core::byte_index(text, caret)];
     let word: Vec<char> = before.chars().rev().take_while(named).collect();
     word.into_iter().rev().collect()
 }
@@ -3339,7 +3339,7 @@ mod tests {
     }
 
     /// What a key costs in a big file, through the whole editor. `cargo test --release -p
-    /// godcode typing_in_a_big -- --ignored --nocapture`.
+    /// codeeditor typing_in_a_big -- --ignored --nocapture`.
     #[test]
     #[ignore = "a measure, not a check"]
     fn typing_in_a_big_file_is_measured() {
@@ -3375,7 +3375,7 @@ mod tests {
     }
 
     /// What each editing key costs in a big file: through the whole editor, a frame per
-    /// key, then the edits alone. `cargo test --release -p godcode the_editing_keys --
+    /// key, then the edits alone. `cargo test --release -p codeeditor the_editing_keys --
     /// --ignored --nocapture`.
     #[test]
     #[ignore = "a measure, not a check"]
@@ -3487,7 +3487,7 @@ mod tests {
                         paired(text, caret, '"', &config);
                     }),
                     ("byte_index", &|text| {
-                        std::hint::black_box(godcode_core::byte_index(text, caret));
+                        std::hint::black_box(codeeditor_core::byte_index(text, caret));
                     }),
                     ("a copy", &|text| {
                         std::hint::black_box(text.clone());
@@ -3566,7 +3566,7 @@ mod tests {
         config: &Config<'_>,
     ) -> Option<(usize, bool)> {
         if typed == '>' && config.language.is_markup() {
-            let at = godcode_core::byte_index(text, caret);
+            let at = codeeditor_core::byte_index(text, caret);
             let closing = complete::closing_tag(&text[..at], &text[at..])?;
             text.insert_str(at, &format!(">{closing}"));
             return Some((caret + 1, true));
@@ -3580,7 +3580,7 @@ mod tests {
             lead.collect::<String>()
         };
         if typed == '/' && config.language.is_markup() {
-            let at = godcode_core::byte_index(text, caret);
+            let at = codeeditor_core::byte_index(text, caret);
             let before = text[..at].strip_suffix('<')?;
             let (name, opened) = complete::unclosed_tag(before)?;
             let line = before.rfind('\n').map_or(0, |found| found + 1);
@@ -3613,7 +3613,7 @@ mod tests {
                 || !before.is_some_and(|ch| ch.is_alphanumeric() || "\"\\".contains(ch)));
         let closers = config.language.block_closers();
         if typed.is_alphabetic() && !closers.is_empty() {
-            let at = godcode_core::byte_index(text, caret);
+            let at = codeeditor_core::byte_index(text, caret);
             let line = text[..at].rfind('\n').map_or(0, |found| found + 1);
             let written = text[line..at].trim_start();
             let lead = at - written.len();
@@ -3627,7 +3627,7 @@ mod tests {
             }
         }
         if matches!(typed, ')' | ']' | '}') && !steps_over {
-            let at = godcode_core::byte_index(text, caret);
+            let at = codeeditor_core::byte_index(text, caret);
             let line = text[..at].rfind('\n').map_or(0, |found| found + 1);
             if at > line && blank(&text[line..at]) {
                 text.insert(at, typed);
@@ -3636,7 +3636,7 @@ mod tests {
                     text.remove(at);
                     return None;
                 };
-                let indent = indent_at(text, godcode_core::byte_index(text, opener));
+                let indent = indent_at(text, codeeditor_core::byte_index(text, opener));
                 let after = caret - text[line..at].chars().count() + indent.chars().count() + 1;
                 text.replace_range(line..at, &indent);
                 return Some((after, true));
@@ -3646,7 +3646,7 @@ mod tests {
             return None;
         }
         if !steps_over {
-            let at = godcode_core::byte_index(text, caret);
+            let at = codeeditor_core::byte_index(text, caret);
             text.insert_str(at, &format!("{typed}{closer}"));
         }
         Some((caret + 1, !steps_over))

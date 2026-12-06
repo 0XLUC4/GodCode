@@ -10,8 +10,8 @@ use crate::field::Hint;
 use crate::lite::{self, Id, Pos2, Rect};
 use crate::ui::{self, pal};
 use crate::{editor, icon, preview, servers};
-use godcode_core::markdown;
-use godcode_core::search::Match;
+use codeeditor_core::markdown;
+use codeeditor_core::search::Match;
 
 /// Where an editor shows before it was ever laid out: it is shown again once it is.
 const UNPLACED: Rect = Rect {
@@ -127,7 +127,7 @@ impl GodApp {
             .as_ref()
             .filter(|ghost| front && ghost.tab == shown.id)
         {
-            let (line, column) = godcode_core::line_col(&shown.text, ghost.at);
+            let (line, column) = codeeditor_core::line_col(&shown.text, ghost.at);
             let (line, column) = (line - 1, column - 1);
             let mut lines = ghost.text.lines();
             let first = lines.next().unwrap_or_default();
@@ -149,11 +149,11 @@ impl GodApp {
         }
         let root = self.run_root().filter(|_| !self.coverage.is_empty());
         let coverage = match (&self.tabs[index].path, &root) {
-            (Some(path), Some(root)) => godcode_core::coverage::of_file(&self.coverage, path, root)
+            (Some(path), Some(root)) => codeeditor_core::coverage::of_file(&self.coverage, path, root)
                 .map_or(&[][..], |file| &file.lines),
             _ => &[],
         };
-        let block_caret = front && self.keys == Keys::Vim && self.vim.mode != godcode_core::modal::Mode::Insert;
+        let block_caret = front && self.keys == Keys::Vim && self.vim.mode != codeeditor_core::modal::Mode::Insert;
         let (minimap, sticky) = (self.minimap, self.sticky);
         let (before, rest) = self.tabs.split_at_mut(index);
         let Some((tab, after)) = rest.split_first_mut() else {
@@ -297,7 +297,7 @@ impl GodApp {
             .is_some_and(|path| self.servers.serves(path));
         let before = (typed && served)
             .then(|| {
-                tab.text[..godcode_core::byte_index(&tab.text, caret)]
+                tab.text[..codeeditor_core::byte_index(&tab.text, caret)]
                     .chars()
                     .next_back()
             })

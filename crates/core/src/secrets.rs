@@ -6,7 +6,7 @@ use std::sync::OnceLock;
 use regex::Regex;
 
 /// A line that holds this marker is never reported (a test key, a documented example).
-pub const ALLOW_MARKER: &str = "godcode:allow-secret";
+pub const ALLOW_MARKER: &str = "codeeditor:allow-secret";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Finding {
@@ -194,7 +194,7 @@ DATABASE_URL=postgres://admin:hunter22x@db.example.com/app
 password = "changeme123"
 api_key = "${API_KEY}"
 secret: "<your secret here>"
-let fake = "ghp_abcdefghijklmnopqrstuvwxyz0123456789"; // godcode:allow-secret
+let fake = "ghp_abcdefghijklmnopqrstuvwxyz0123456789"; // codeeditor:allow-secret
 let label = "Password";
 "#;
         assert_eq!(scan(text), Vec::new());

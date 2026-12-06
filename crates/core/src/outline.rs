@@ -23,7 +23,7 @@ const MODIFIERS: [&str; 17] = [
     "inline",
 ];
 
-/// Words that start a definition, in the languages GodCode colours.
+/// Words that start a definition, in the languages CodeEditor colours.
 const DEFINERS: [&str; 14] = [
     "fn",
     "struct",

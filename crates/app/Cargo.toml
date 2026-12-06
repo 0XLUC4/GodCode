@@ -1,17 +1,17 @@
 [package]
-name = "godcode"
-description = "GodCode: pure-Rust code editor"
+name = "codeeditor"
+description = "CodeEditor: pure-Rust code editor"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [[bin]]
-name = "godcode"
+name = "codeeditor"
 path = "src/main.rs"
 
 [dependencies]
-godcode-core.workspace = true
-godcode-lsp.workspace = true
+codeeditor-core.workspace = true
+codeeditor-lsp.workspace = true
 # The scripts of package.json, the snippets of the user.
 serde_json = "1"
 ureq = "3"

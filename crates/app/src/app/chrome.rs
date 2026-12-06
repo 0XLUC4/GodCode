@@ -3,9 +3,9 @@
 
 use std::path::Path;
 
-use godcode_core::git;
-use godcode_core::modal;
-use godcode_core::outline::Symbol;
+use codeeditor_core::git;
+use codeeditor_core::modal;
+use codeeditor_core::outline::Symbol;
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::InputState;
@@ -499,7 +499,7 @@ impl GodApp {
         let problems = self.problems();
         let errors = problems
             .iter()
-            .filter(|(_, problem)| problem.severity == godcode_core::check::Severity::Error)
+            .filter(|(_, problem)| problem.severity == codeeditor_core::check::Severity::Error)
             .count();
         let counts = format!(
             "{} {errors}   {} {}",
@@ -591,7 +591,7 @@ impl GodApp {
                 div()
                     .id("memory")
                     .mr_2()
-                    .tooltip(tooltip("Memory GodCode uses right now"))
+                    .tooltip(tooltip("Memory CodeEditor uses right now"))
                     .child(ui::with_icon(icon::MEMORY, memory)),
             );
         }
@@ -1343,7 +1343,7 @@ impl GodApp {
         };
         self.record_jump();
         if let Some(tab) = self.tabs.get_mut(self.active) {
-            let start = godcode_core::line_start(&tab.text, line);
+            let start = codeeditor_core::line_start(&tab.text, line);
             tab.select(&ctx, start..start);
         }
     }
@@ -1510,7 +1510,7 @@ impl GodApp {
         let Some(prompt) = &mut self.prompt else {
             return;
         };
-        prompt.name = godcode_core::project::with_extension(&prompt.name, extension);
+        prompt.name = codeeditor_core::project::with_extension(&prompt.name, extension);
         self.chrome.kind = 0;
         let id = Id::new(PROMPT_FIELD);
         self.fields.write(id, &prompt.name, window, cx);
@@ -1827,7 +1827,7 @@ impl GodApp {
             return;
         };
         let read = std::fs::read(file).ok();
-        let decoded = read.and_then(|bytes| godcode_core::decode(&bytes));
+        let decoded = read.and_then(|bytes| codeeditor_core::decode(&bytes));
         match (decoded, self.tabs.get_mut(self.active)) {
             (Some(decoded), Some(tab)) => {
                 tab.text = decoded.text;

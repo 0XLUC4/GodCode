@@ -4,8 +4,8 @@
 use std::ops::Range;
 use std::sync::mpsc::Receiver;
 
-use godcode_core::docker::{self, Action};
-use godcode_core::sqlite::Value;
+use codeeditor_core::docker::{self, Action};
+use codeeditor_core::sqlite::Value;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -574,7 +574,7 @@ impl GodApp {
             return;
         };
         if !browsing.asked.trim().is_empty() {
-            let asked = godcode_core::sql::select(&browsing.database, &browsing.asked, DATABASE_ANSWER);
+            let asked = codeeditor_core::sql::select(&browsing.database, &browsing.asked, DATABASE_ANSWER);
             browsing.answer = Some(asked);
         }
     }

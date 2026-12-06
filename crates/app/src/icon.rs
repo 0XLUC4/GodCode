@@ -1,4 +1,4 @@
-//! The Phosphor glyphs GodCode draws, from `assets/Phosphor.ttf` (MIT, `assets/phosphor-LICENSE.txt`).
+//! The Phosphor glyphs CodeEditor draws, from `assets/Phosphor.ttf` (MIT, `assets/phosphor-LICENSE.txt`).
 
 pub const ARROWS_CLOCKWISE: &str = "\u{E094}";
 pub const ARROWS_IN_SIMPLE: &str = "\u{E09E}";

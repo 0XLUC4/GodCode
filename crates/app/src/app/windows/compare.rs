@@ -3,8 +3,8 @@
 
 use std::ops::Range;
 
-use godcode_core::git;
-use godcode_core::merge::{self, Choice, Kind};
+use codeeditor_core::git;
+use codeeditor_core::merge::{self, Choice, Kind};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 

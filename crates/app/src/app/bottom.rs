@@ -579,7 +579,7 @@ impl GodApp {
     /// a level further in. A click opens or closes one; a right click gives it a value.
     fn variable_rows(&self, cx: &mut Cx) -> Vec<Stateful<Div>> {
         let mut rows = Vec::new();
-        let mut stack: Vec<(usize, Option<u64>, &godcode_lsp::dap::Variable)> =
+        let mut stack: Vec<(usize, Option<u64>, &codeeditor_lsp::dap::Variable)> =
             self.variables.iter().rev().map(|found| (0, None, found)).collect();
         while let Some((depth, inside, found)) = stack.pop() {
             let opened = self
@@ -643,7 +643,7 @@ impl GodApp {
     }
 
     /// A call of the stack is looked at: its line shows, its variables are asked for.
-    fn inspect_frame(&mut self, frame: godcode_lsp::dap::Frame) {
+    fn inspect_frame(&mut self, frame: codeeditor_lsp::dap::Frame) {
         if let Some(session) = &mut self.debug {
             session.inspect(frame.id);
         }
@@ -659,7 +659,7 @@ impl GodApp {
         if self.open_file(&ctx, path)
             && let Some(tab) = self.tabs.get_mut(self.active)
         {
-            let start = godcode_core::line_start(&tab.text, line + 1);
+            let start = codeeditor_core::line_start(&tab.text, line + 1);
             tab.select(&ctx, start..start);
         }
     }

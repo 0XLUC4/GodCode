@@ -3,8 +3,8 @@
 
 use std::sync::mpsc::{Receiver, TryRecvError};
 
-use godcode_core::markdown::{self, Block, Placed};
-use godcode_core::syntax::{self, Language};
+use codeeditor_core::markdown::{self, Block, Placed};
+use codeeditor_core::syntax::{self, Language};
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::checkbox::Checkbox;
@@ -631,8 +631,8 @@ impl GodApp {
         let label = if start == end {
             tab.name.clone()
         } else {
-            let first = godcode_core::line_col(&tab.text, start.min(end)).0;
-            let last = godcode_core::line_col(&tab.text, start.max(end)).0;
+            let first = codeeditor_core::line_col(&tab.text, start.min(end)).0;
+            let last = codeeditor_core::line_col(&tab.text, start.max(end)).0;
             format!("{}  ·  lines {first}-{last}", tab.name)
         };
         let on = !self.chat.without_file;

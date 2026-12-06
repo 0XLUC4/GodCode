@@ -375,7 +375,7 @@ fn beginning(text: &str, most: usize) -> (&str, bool) {
 /// What the model is told before the conversation: who it is, and the file in front,
 /// named `file`, written in `language`, holding `text`, with what is selected in it.
 pub fn system(file: Option<&str>, language: &str, text: &str, selection: Option<&str>) -> String {
-    let who = "You are the assistant of GodCode, a code editor. Answer briefly and to the point. \
+    let who = "You are the assistant of CodeEditor, a code editor. Answer briefly and to the point. \
                Show code in fenced blocks, with the name of the language.";
     format!("{who}\n\n{}", shown(file, language, text, selection))
 }
@@ -428,7 +428,7 @@ fn opening(text: &str, most: usize) -> &str {
 /// What a model completing code is told first.
 fn completion_system() -> String {
     format!(
-        "You complete code in GodCode, a code editor. The user gives a file with {CARET} \
+        "You complete code in CodeEditor, a code editor. The user gives a file with {CARET} \
          where the caret is. Answer with only the code to write at {CARET}: no explanation, \
          no fenced block, and nothing of what is already before or after {CARET}. Keep it \
          short: finish the statement or the block being written. If there is nothing to \
@@ -586,7 +586,7 @@ pub fn edit_system(
         }
     };
     format!(
-        "You are the assistant of GodCode, a code editor. {how}\n\n{}",
+        "You are the assistant of CodeEditor, a code editor. {how}\n\n{}",
         shown(file, language, text, selection)
     )
 }
@@ -1309,7 +1309,7 @@ mod tests {
     fn the_model_is_told_the_file_its_language_and_the_selection() {
         let told = system(Some("main.rs"), "Rust", "fn main() {}", Some("main"));
         assert!(
-            told.starts_with("You are the assistant of GodCode"),
+            told.starts_with("You are the assistant of CodeEditor"),
             "{told}"
         );
         assert!(told.contains("fenced blocks"), "{told}");
@@ -1530,7 +1530,7 @@ mod tests {
     fn a_model_changing_the_file_is_told_to_answer_with_the_whole_of_it() {
         let told = edit_system(Some("main.rs"), "Rust", "fn main() {}", Some("main"));
         assert!(
-            told.starts_with("You are the assistant of GodCode"),
+            told.starts_with("You are the assistant of CodeEditor"),
             "{told}"
         );
         assert!(
