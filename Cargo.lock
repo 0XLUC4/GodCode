@@ -946,7 +946,7 @@ dependencies = [
 
 [[package]]
 name = "codeeditor"
-version = "1.8.0"
+version = "1.8.1"
 dependencies = [
  "codeeditor-core",
  "codeeditor-lsp",
@@ -966,7 +966,7 @@ dependencies = [
 
 [[package]]
 name = "codeeditor-core"
-version = "1.8.0"
+version = "1.8.1"
 dependencies = [
  "md-5",
  "regex",
@@ -977,7 +977,7 @@ dependencies = [
 
 [[package]]
 name = "codeeditor-lsp"
-version = "1.8.0"
+version = "1.8.1"
 dependencies = [
  "serde_json",
 ]
