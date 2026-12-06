@@ -187,15 +187,8 @@ impl GodApp {
                 ui::icon_button("theme", glyph, tip)
                     .on_click(GodApp::on_cmd(Cmd::ToggleTheme, cx)),
             );
-        // The bar is the title bar of the window: the logo, the menus, a part to drag the
+        // The bar is the title bar of the window: the menus, a part to drag the
         // window by that shows its title, the tools, and the buttons of the window.
-        let logo = self.logo.clone().map(|logo| {
-            img(logo)
-                .size(px(18.0))
-                .rounded(px(4.0))
-                .flex_none()
-                .mx_2()
-        });
         let title = div()
             .flex_1()
             .min_w(px(24.0))
@@ -212,12 +205,11 @@ impl GodApp {
             .flex_none()
             .items_center()
             .h(px(TITLE_BAR_HEIGHT))
-            .pl_1()
+            .pl(px(6.0))
             .bg(p.surface)
             .border_b_1()
             .border_color(p.border)
             .when(cfg!(target_os = "macos"), |bar| bar.pl(px(78.0)))
-            .children(logo)
             .children(menus)
             .child(drag_area(title))
             .child(tools.ml_0().mr_1())
@@ -316,13 +308,19 @@ impl GodApp {
         } else {
             (icon::X, "Close")
         };
-        let close = ui::small_icon_button(("tab-close", tab.id), glyph, tip).on_click(cx.listener(
-            move |this, _, _, cx| {
+        let group: SharedString = format!("tab-{}", tab.id).into();
+        // As in Zed: the button shows on the tab in front, a pinned one and the one under
+        // the pointer; the others keep the room, so that the tabs do not move.
+        let shown = active || tab.pinned;
+        let close = ui::close_button(("tab-close", tab.id), glyph, tip)
+            .when(!shown, |button| {
+                button.opacity(0.0).group_hover(group.clone(), |style| style.opacity(1.0))
+            })
+            .on_click(cx.listener(move |this, _, _, cx| {
                 cx.stop_propagation();
                 this.close_or_unpin(index);
                 cx.notify();
-            },
-        ));
+            }));
         let dragged = DraggedTab {
             from: index,
             name: name.clone(),
@@ -333,6 +331,7 @@ impl GodApp {
         let app = app.clone();
         div()
             .id(("tab", tab.id))
+            .group(group)
             .flex()
             .flex_shrink(1.0)
             .items_center()
@@ -340,17 +339,26 @@ impl GodApp {
             .h_full()
             .min_w(px(112.0))
             .pl_3()
-            .pr_1p5()
+            .pr(px(6.0))
+            .relative()
+            .border_r_1()
+            .border_color(p.border)
             .text_size(px(13.0))
             .text_color(color)
             .cursor_pointer()
             .map(|tab| match active {
-                // The tab in front is underlined with the accent, as IntelliJ does.
-                true => tab.bg(p.bg).border_b_2().border_color(p.accent),
-                false => tab
-                    .border_b_2()
-                    .border_color(gpui_kit::transparent_black())
-                    .hover(move |style| style.bg(p.hover).text_color(p.text)),
+                // The tab in front takes the colour of the code and the accent under it,
+                // as IntelliJ does; the tabs are split by a thin line, as in Zed.
+                true => tab.bg(p.bg).child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .right_0()
+                        .bottom_0()
+                        .h(px(2.0))
+                        .bg(p.accent),
+                ),
+                false => tab.hover(move |style| style.bg(p.hover).text_color(p.text)),
             })
             .tooltip(tooltip(name.clone()))
             .child(file_icon(&tab.name))
@@ -361,7 +369,10 @@ impl GodApp {
                     .truncate()
                     .child(name),
             )
-            .when(tab.dirty, |tab| tab.child("*"))
+            .when(tab.dirty, |tab| {
+                // Unsaved: a dot, as in Zed and IntelliJ.
+                tab.child(div().flex_none().size(px(7.0)).rounded_full().bg(p.accent))
+            })
             .child(close)
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.record_jump();

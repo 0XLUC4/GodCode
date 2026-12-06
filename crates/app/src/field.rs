@@ -538,6 +538,8 @@ pub struct Laid {
     pub xs: Vec<f32>,
     /// What draws it, piece by piece, each from where it starts.
     pub pieces: Vec<(f32, ShapedLine)>,
+    /// The rounded backgrounds of its hints: from, to, and their colour.
+    pub pills: Vec<(f32, f32, Color32)>,
 }
 
 impl Laid {
@@ -569,7 +571,11 @@ impl Laid {
 /// Columns a tab takes, when a line is drawn and when it is measured for the guides.
 pub const TAB_COLUMNS: usize = 4;
 /// A hint is written this much smaller than the code.
-const HINT_SCALE: f32 = 0.9;
+const HINT_SCALE: f32 = 0.85;
+/// Room on each side of the text of a hint, inside its background; and between that
+/// background and the code around it.
+const HINT_PAD: f32 = 4.0;
+const HINT_GAP: f32 = 2.0;
 
 /// `job` measured and made ready to draw at `size`: its hints a little smaller, on `faint`;
 /// a tab as wide as [`TAB_COLUMNS`] digits, and the other control chars (a `\r`) as nothing.
@@ -594,11 +600,26 @@ pub fn lay(measure: &mut dyn Measure, job: &Job, size: f32, family: Family, fain
         let scale = if piece.hint { HINT_SCALE } else { 1.0 };
         let (xs, shaped) = measure.shape(&piece.text, &piece.runs, size * scale, family);
         let count = piece.text.chars().count();
+        // A hint sits in a pill, apart from the code: its first char begins where the
+        // pill does, so a caret before the hint stays outside of it.
+        let left = *x;
+        if piece.hint {
+            *x += HINT_GAP + HINT_PAD;
+        }
+        let first = laid.xs.len();
         laid.xs.extend(xs.iter().take(count).map(|at| at + *x));
+        if piece.hint && count > 0 {
+            laid.xs[first] = left;
+        }
         if let Some(shaped) = shaped {
             laid.pieces.push((*x, shaped));
         }
         *x += xs.get(count).copied().unwrap_or(0.0);
+        if piece.hint {
+            *x += HINT_PAD;
+            laid.pills.push((left + HINT_GAP, *x, faint));
+            *x += HINT_GAP;
+        }
         piece.text.clear();
         piece.runs.clear();
     };
@@ -610,7 +631,7 @@ pub fn lay(measure: &mut dyn Measure, job: &Job, size: f32, family: Family, fain
             flush(&mut piece, &mut laid, &mut x);
             piece.hint = section.hint;
         }
-        let background = section.hint.then_some(faint);
+        let background = None;
         for ch in part.chars() {
             if ch.is_control() {
                 flush(&mut piece, &mut laid, &mut x);
@@ -719,9 +740,11 @@ fn annotate(job: &mut Job, hints: &[Hint], color: Color32) -> Vec<(usize, usize)
     let mut placed = Vec::with_capacity(hints.len());
     // From the end, so that the places still to write at do not move.
     for hint in hints.iter().rev() {
+        // The pill gives the room the server asks for with spaces.
+        let label = hint.label.trim();
         let column = hint.column.min(length);
-        let (at, added) = (byte(&job.text, column), hint.label.len());
-        job.text.insert_str(at, &hint.label);
+        let (at, added) = (byte(&job.text, column), label.len());
+        job.text.insert_str(at, label);
         // The sections after it move along; the one it lands in is cut in two.
         let mut tail = None;
         for section in &mut job.sections {
@@ -741,7 +764,7 @@ fn annotate(job: &mut Job, hints: &[Hint], color: Color32) -> Vec<(usize, usize)
             color,
             hint: true,
         });
-        placed.push((column, hint.label.chars().count()));
+        placed.push((column, label.chars().count()));
     }
     job.sections.sort_by_key(|section| section.bytes.start);
     placed.reverse();
@@ -2419,9 +2442,10 @@ mod tests {
             (0, 1)
         );
         let placed = annotate(&mut job, hints_of(&hints, 0), Color32::WHITE);
-        assert_eq!(job.text, "let n: é = f(x: 1); end");
+        // The spaces around a label are left to the pill it is drawn in.
+        assert_eq!(job.text, "let n: é = f(x:1);end");
         // One past the end of the line is its end.
-        assert_eq!(placed, [(5, 3), (10, 3), (13, 4)]);
+        assert_eq!(placed, [(5, 3), (10, 2), (13, 3)]);
         // The sections still cover the line, in order, each byte once.
         let mut at = 0;
         for section in &job.sections {
@@ -2431,12 +2455,12 @@ mod tests {
         assert_eq!(at, job.text.len());
         // A caret where a hint is stays before it; a click in a hint lands there too.
         assert_eq!((pushed(&placed, 5), pushed(&placed, 6)), (5, 9));
-        assert_eq!((pushed(&placed, 10), pushed(&placed, 13)), (13, 19));
+        assert_eq!((pushed(&placed, 10), pushed(&placed, 13)), (13, 18));
         for column in 0..=13 {
             assert_eq!(pulled(&placed, pushed(&placed, column)), column);
         }
         assert_eq!((pulled(&placed, 6), pulled(&placed, 7)), (5, 5));
-        assert_eq!((pulled(&placed, 8), pulled(&placed, 23)), (5, 13));
+        assert_eq!((pulled(&placed, 8), pulled(&placed, 20)), (5, 13));
     }
 
     #[test]
@@ -2453,9 +2477,12 @@ mod tests {
         );
         assert_eq!(placed, [(2, 2)]);
         let laid = lay(&mut Mono::new(), &job, 14.0, Family::Code, Color32::BLACK);
-        // The tab, the letter, the hint at nine tenths, the `\r` as nothing, the letter.
-        let hint = 8.0 * 0.9;
-        let expected = [0.0, 32.0, 40.0, 40.0 + hint, 40.0 + 2.0 * hint, 40.0 + 2.0 * hint, 48.0 + 2.0 * hint];
+        // The tab, the letter, the hint smaller in its pill (its first char where the pill
+        // begins), the `\r` as nothing, the letter.
+        let hint = 8.0 * HINT_SCALE;
+        let inside = 40.0 + HINT_GAP + HINT_PAD;
+        let after = inside + 2.0 * hint + HINT_PAD + HINT_GAP;
+        let expected = [0.0, 32.0, 40.0, inside + hint, after, after, after + 8.0];
         assert_eq!(laid.xs.len(), expected.len());
         for (x, wanted) in laid.xs.iter().zip(expected) {
             assert!((x - wanted).abs() < 0.01, "{:?}", laid.xs);

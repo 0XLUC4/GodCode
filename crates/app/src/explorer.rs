@@ -213,6 +213,11 @@ fn listen<H: Host, E: ?Sized + 'static>(
     })
 }
 
+/// A button of the title bar of the tree.
+fn tool(id: &'static str, glyph: &'static str, tip: &'static str) -> Stateful<Div> {
+    ui::small_icon_button(id, glyph, tip).size(px(24.0)).text_size(px(15.0))
+}
+
 /// An entry of the context menu that runs `run` on the tree, then what it asks of the host.
 fn menu_entry<H: Host>(
     host: &WeakEntity<H>,
@@ -703,13 +708,16 @@ impl Explorer {
         );
         let whole: SharedString = self.root.display().to_string().into();
         let place = active.clone();
+        let p = pal();
         div()
             .flex()
+            .flex_none()
             .items_center()
-            .h(px(24.0))
-            .pl(px(10.0))
-            .pr_1()
-            .gap_0p5()
+            .h(px(32.0))
+            .pl(px(12.0))
+            .pr(px(6.0))
+            .gap(px(2.0))
+            .text_color(p.text_dim)
             .child(
                 div()
                     .id("explorer-title")
@@ -718,33 +726,33 @@ impl Explorer {
                     .overflow_hidden()
                     .text_ellipsis()
                     .whitespace_nowrap()
-                    .text_xs()
-                    .font_weight(FontWeight::BOLD)
+                    .text_size(px(11.5))
+                    .font_weight(FontWeight::SEMIBOLD)
                     .child(name.to_uppercase())
                     .tooltip(move |window, cx| Tooltip::new(whole.clone()).build(window, cx)),
             )
             .child(
-                ui::small_icon_button("explorer-new-file", icon::FILE_PLUS, "New file").on_click(
+                tool("explorer-new-file", icon::FILE_PLUS, "New file").on_click(
                     listen(cx, move |tree, _: &ClickEvent, _, _| {
                         Some(Action::NewFile(tree.target(active.as_deref())))
                     }),
                 ),
             )
             .child(
-                ui::small_icon_button("explorer-new-folder", icon::FOLDER_PLUS, "New folder")
+                tool("explorer-new-folder", icon::FOLDER_PLUS, "New folder")
                     .on_click(listen(cx, move |tree, _: &ClickEvent, _, _| {
                         Some(Action::NewFolder(tree.target(place.as_deref())))
                     })),
             )
             .child(
-                ui::small_icon_button("explorer-refresh", icon::ARROWS_CLOCKWISE, "Refresh")
+                tool("explorer-refresh", icon::ARROWS_CLOCKWISE, "Refresh")
                     .on_click(listen(cx, |tree, _: &ClickEvent, _, _| {
                         tree.refresh();
                         None
                     })),
             )
             .child(
-                ui::small_icon_button("explorer-collapse", icon::ARROWS_IN_SIMPLE, "Collapse all")
+                tool("explorer-collapse", icon::ARROWS_IN_SIMPLE, "Collapse all")
                     .on_click(listen(cx, |tree, _: &ClickEvent, _, _| {
                         tree.expanded.clear();
                         tree.rows = None;

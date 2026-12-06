@@ -257,19 +257,40 @@ pub fn icon_button(id: impl Into<ElementId>, glyph: &'static str, tip: &'static 
         .items_center()
         .justify_center()
         .size(px(26.0))
-        .rounded(px(4.0))
+        .rounded(px(6.0))
         .text_size(px(16.0))
         .text_color(p.text_dim)
         .cursor_pointer()
         .hover(move |style| style.bg(p.hover).text_color(p.text))
-        .active(move |style| style.bg(p.selected))
+        .active(move |style| style.bg(p.selected).text_color(p.text))
         .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip).build(window, cx))
         .child(icon(glyph))
 }
 
 /// A smaller [`icon_button`], for the close button of a tab and the like.
 pub fn small_icon_button(id: impl Into<ElementId>, glyph: &'static str, tip: &'static str) -> Stateful<Div> {
-    icon_button(id, glyph, tip).size(px(20.0)).text_size(px(13.0))
+    icon_button(id, glyph, tip).size(px(20.0)).rounded(px(4.0)).text_size(px(13.0))
+}
+
+/// The close button of a tab: it stands out from the tab under the pointer, which has
+/// the hover colour of a plain button already.
+pub fn close_button(id: impl Into<ElementId>, glyph: &'static str, tip: &'static str) -> Stateful<Div> {
+    let p = pal();
+    div()
+        .id(id)
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .size(px(18.0))
+        .rounded(px(4.0))
+        .text_size(px(12.0))
+        .text_color(p.text_dim)
+        .cursor_pointer()
+        .hover(move |style| style.bg(alpha(p.text, 0.14)).text_color(p.text))
+        .active(move |style| style.bg(alpha(p.text, 0.22)))
+        .tooltip(move |window, cx| gpui_kit::component::tooltip::Tooltip::new(tip).build(window, cx))
+        .child(icon(glyph))
 }
 
 /// An [`icon_button`] that shows whether what it switches is on.
@@ -286,7 +307,7 @@ pub fn toggle_button(
 /// A button with a label, framed.
 pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Stateful<Div> {
     let p = pal();
-    framed(id, p.bg, p.hover, p.text, p.hover).child(label.into())
+    framed(id, p.surface, p.border, p.text, p.hover).child(label.into())
 }
 
 /// A [`button`] with a glyph before its label.
@@ -296,7 +317,7 @@ pub fn icon_text_button(
     label: impl Into<SharedString>,
 ) -> Stateful<Div> {
     let p = pal();
-    framed(id, p.bg, p.hover, p.text, p.hover)
+    framed(id, p.surface, p.border, p.text, p.hover)
         .child(icon(glyph))
         .child(label.into())
 }
@@ -318,16 +339,17 @@ fn framed(id: impl Into<ElementId>, fill: Hsla, border: Hsla, text: Hsla, hover:
         .justify_center()
         .gap_1p5()
         .h(px(28.0))
-        .px_3()
-        .rounded(px(4.0))
+        .px(px(14.0))
+        .rounded(px(6.0))
         .border_1()
         .border_color(border)
         .bg(fill)
+        .shadow_xs()
         .text_color(text)
         .text_size(px(13.0))
         .cursor_pointer()
         .hover(move |style| style.bg(hover))
-        .active(|style| style.opacity(0.85))
+        .active(|style| style.opacity(0.8))
 }
 
 /// A row of a list: full width, highlighted under the pointer or when chosen.

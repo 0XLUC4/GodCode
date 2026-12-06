@@ -340,7 +340,8 @@ impl GodApp {
             .flex_col()
             .bg(p.bg)
             .text_color(p.text)
-            .text_size(px(13.0 * self.zoom))
+            // Zoom is for the code only: the panels, tree and bars keep their size, as in Zed.
+            .text_size(px(13.0))
             .font_family(".SystemUIFont")
             .on_modifiers_changed(cx.listener(|_, _: &ModifiersChangedEvent, _, cx| cx.notify()))
             .on_drop(dropped)

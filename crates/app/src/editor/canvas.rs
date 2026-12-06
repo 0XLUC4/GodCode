@@ -161,6 +161,14 @@ fn paint_shape(shape: &Shape, window: &mut Window, cx: &mut App) {
             window.paint_quad(fill(bounds_of(rect), hsla(*color)).corner_radii(px(*radius)));
         }
         Shape::Text { at, height, laid } => {
+            for (from, to, color) in &laid.pills {
+                let inset = (height * 0.12).round();
+                let pill = lite::Rect::from_min_max(
+                    lite::pos2(at.x + from, at.y + inset),
+                    lite::pos2(at.x + to, at.y + height - inset),
+                );
+                window.paint_quad(fill(bounds_of(pill), hsla(*color)).corner_radii(px(4.0)));
+            }
             for (x, line) in &laid.pieces {
                 let origin = point(px(at.x + x), px(at.y));
                 let height = px(*height);
@@ -333,11 +341,13 @@ pub fn element(
         move |bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App| {
             // Laid out elsewhere than it was shown for: shown again there.
             let rect = lite::Rect::from(bounds);
-            let moved = inbox.borrow().bounds != Some(rect);
-            if moved {
+            let before = inbox.borrow().bounds;
+            if before != Some(rect) {
                 inbox.borrow_mut().bounds = Some(rect);
                 cx.notify(app);
             }
+            // Never placed before: the picture was made for a made-up place.
+            let moved = before.is_none();
             let whole = window.insert_hitbox(bounds, HitboxBehavior::Normal);
             let body = window.insert_hitbox(bounds_of(body), HitboxBehavior::Normal);
             let hands: Vec<Hitbox> = hands
@@ -353,8 +363,9 @@ pub fn element(
               (whole, body, hands, moved): (Hitbox, Hitbox, Vec<Hitbox>, bool),
               window: &mut Window,
               cx: &mut App| {
-            // Drawn for another place (a file opened before its pane was ever laid
-            // out): it would flash in the corner of the window. The next frame draws it.
+            // Drawn for a pane never laid out yet: it would flash in the corner of the
+            // window. A pane that only resized keeps its last picture until the next
+            // frame, instead of a blank one.
             if !moved {
                 paint_layers(&picture, window, cx);
             }

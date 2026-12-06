@@ -2027,8 +2027,10 @@ pub fn show(
     let unit_columns = columns_of(config.indent).max(1);
 
     if let Some(line) = view.scroll_to_line.take() {
-        // A block folded away takes no row, a line cut to fit takes several.
+        // A block folded away takes no row, a line cut to fit takes several. Never past
+        // the end: the text would be laid out out of view, and the frame drawn blank.
         view.scroll.y = view.index.row_of(line) * row_height;
+        view.scroll = clamp_scroll(view.scroll, scroll_limit(body, view.content));
     }
     if config.wrap {
         view.scroll.x = 0.0;
@@ -2782,9 +2784,11 @@ fn minimap(
         );
         shapes.push(fill(bar, 0.0, ink));
     }
-    // The place pointed at goes to the middle of the view.
+    // The place pointed at goes to the middle of the view; held past the end of the
+    // strip, the view stays on the last lines.
     let pointer = pointer?;
-    Some(((pointer - rect.min.y) / step - shown / 2.0).clamp(0.0, lines as f32))
+    let last_top = (lines as f32 - shown).max(0.0);
+    Some(((pointer - rect.min.y) / step - shown / 2.0).clamp(0.0, last_top))
 }
 
 #[cfg(test)]
@@ -3868,10 +3872,10 @@ mod tests {
             column: 2,
             label: ": number".to_owned(),
         }];
-        // The same place is now a char further left by the width of the hint, which is
-        // written a little smaller than the text.
+        // The same place is now further left by the width of the hint, written a little
+        // smaller than the text, in its pill.
         let hinted = click(&mut harness);
-        assert!((7..=8).contains(&(plain - hinted)), "{plain} {hinted}");
+        assert!((7..=9).contains(&(plain - hinted)), "{plain} {hinted}");
         // What is typed where the hint is goes in the text; the hint does not.
         set_selection(&harness.ctx, editor_id(), &(2..2));
         harness.frame(Vec::new());
@@ -4700,5 +4704,68 @@ mod tests {
         let rust = Language::of(std::path::Path::new("a.rs"));
         assert_eq!(typed_word("a { font-si", 11, css), "font-si");
         assert_eq!(typed_word("a { font-si", 11, rust), "si");
+    }
+
+    #[test]
+    fn the_strip_held_below_its_end_stays_at_the_end() {
+        let text: String = (0..1000).map(|line| format!("line {line}
+")).collect();
+        let mut harness = Harness::new(&text);
+        let body = harness.frame(Vec::new()).body;
+        let x = body.max.x + 40.0;
+        let down = Touch::Down {
+            at: pos2(x, body.min.y + 5.0),
+            secondary: false,
+            clicks: 1,
+            modifiers: Modifiers::NONE,
+        };
+        harness.view.inbox.borrow_mut().touches.push(down);
+        harness.frame(Vec::new());
+        let limit = harness.view.content.y - body.height();
+        let mut seen = Vec::new();
+        for step in 0..20 {
+            let below = pos2(x, body.max.y + 200.0 + (step % 2) as f32 * 4.0);
+            harness.view.inbox.borrow_mut().touches.push(Touch::Move(below));
+            harness.frame(Vec::new());
+            seen.push(harness.view.scroll.y);
+        }
+        // At the last lines, and still: never past the end and back.
+        let last = seen[seen.len() - 1];
+        assert!(last <= limit && limit - last < 20.0, "{last} {limit}");
+        assert!(seen[2..].iter().all(|scroll| *scroll == last), "{seen:?}");
+    }
+
+    #[test]
+    fn dragging_the_thumb_to_the_end_stays_at_the_end() {
+        let text: String = (0..400)
+            .map(|line| format!("fn f{line}() {{
+    if a {{
+        go();
+    }}
+}}
+"))
+            .collect();
+        let mut harness = Harness::new(&text);
+        let body = harness.frame(Vec::new()).body;
+        let x = body.max.x - SCROLL_BAR / 2.0;
+        let down = Touch::Down {
+            at: pos2(x, body.min.y + 5.0),
+            secondary: false,
+            clicks: 1,
+            modifiers: Modifiers::NONE,
+        };
+        harness.view.inbox.borrow_mut().touches.push(down);
+        harness.frame(Vec::new());
+        let mut seen = Vec::new();
+        for step in 0..80 {
+            let y = body.min.y + step as f32 * 12.0;
+            harness.view.inbox.borrow_mut().touches.push(Touch::Move(pos2(x, y)));
+            harness.frame(Vec::new());
+            harness.frame(Vec::new());
+            seen.push(harness.view.scroll.y);
+        }
+        let limit = harness.view.content.y - body.height();
+        assert!(seen.windows(2).all(|pair| pair[1] >= pair[0]), "{seen:?}");
+        assert!((seen.last().unwrap() - limit).abs() < 1.0, "{seen:?} {limit}");
     }
 }
